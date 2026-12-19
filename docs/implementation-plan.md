@@ -12,7 +12,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 1: Pydantic schemas
 - [x] Phase 2: Synthetic data and email source *(template-based; Gemini paraphrasing optional once API key is set)*
 - [x] Phase 3: Database layer
-- [ ] Phase 4: Cleaning emails
+- [x] Phase 4: Cleaning emails
 - [ ] Phase 5: First Gemini extraction
 - [ ] Phase 6: LangGraph pipeline
 - [ ] Phase 7: Dedupe and merge
@@ -32,7 +32,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Done |
 | 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Done (Gemini paraphrase hook optional) |
 | 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Done |
-| 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Pending |
+| 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Done |
 | 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Pending |
 | 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Pending |
 | 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Pending |
@@ -111,11 +111,11 @@ Think about: what would break if the unique key were a plain `UNIQUE` with NULL 
 
 Goal: deterministic code that prepares emails before any LLM call, so later failures are never caused by HTML noise or sensitive data.
 
-- [ ] Write `normalize`: strip HTML, truncate long threads, compute a content hash.
-- [ ] Write `redact`: mask card numbers, account numbers and long digit strings.
-- [ ] Write pre-filter rules on sender and keywords.
-- [ ] Write tests first, from real-looking examples in your dataset.
-- [ ] Measure how many negatives the filter drops and whether any positives are lost.
+- [x] Write `normalize`: strip HTML, truncate long threads, compute a content hash.
+- [x] Write `redact`: mask card numbers, account numbers and long digit strings.
+- [x] Write pre-filter rules on sender and keywords.
+- [x] Write tests first, from real-looking examples in your dataset.
+- [x] Measure how many negatives the filter drops and whether any positives are lost.
 
 **Checkpoint:** unit tests pass, and the pre-filter keeps 100% of training positives.
 
