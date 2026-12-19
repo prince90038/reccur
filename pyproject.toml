@@ -9,8 +9,10 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "google-genai>=3.12.0",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
     "sqlalchemy>=2.1.10",
 ]
 

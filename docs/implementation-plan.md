@@ -13,7 +13,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 2: Synthetic data and email source *(template-based; Gemini paraphrasing optional once API key is set)*
 - [x] Phase 3: Database layer
 - [x] Phase 4: Cleaning emails
-- [ ] Phase 5: First Gemini extraction
+- [x] Phase 5: First Gemini extraction
 - [ ] Phase 6: LangGraph pipeline
 - [ ] Phase 7: Dedupe and merge
 - [ ] Phase 8: Evaluation
@@ -33,7 +33,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Done (Gemini paraphrase hook optional) |
 | 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Done |
 | 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Done |
-| 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Pending |
+| 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Done |
 | 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Pending |
 | 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Pending |
 | 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Pending |
@@ -125,12 +125,12 @@ Think about: what is the cost of a false negative here compared with a false pos
 
 Goal: one plain function that turns a cleaned email into an `ExtractionResult`, with no LangGraph yet.
 
-- [ ] Get a Gemini API key and install the SDK.
-- [ ] Write `extract(email_text) -> ExtractionResult` using structured output with your Pydantic schema.
-- [ ] Keep the prompt in a versioned constant, `PROMPT_VERSION`.
-- [ ] Add a local response cache keyed on `(content_hash, prompt_version, model)`, so reruns cost nothing and prompt edits never serve stale answers.
-- [ ] Run it on 20 cleaned training emails and print the results.
-- [ ] Study the failures, change the prompt, and compare version 1 against version 2 by eye.
+- [x] Get a Gemini API key and install the SDK.
+- [x] Write `extract(email_text) -> ExtractionResult` using structured output with your Pydantic schema.
+- [x] Keep the prompt in a versioned constant, `PROMPT_VERSION`.
+- [x] Add a local response cache keyed on `(content_hash, prompt_version, model)`, so reruns cost nothing and prompt edits never serve stale answers.
+- [x] Run it on 20 cleaned training emails and print the results.
+- [x] Study the failures, change the prompt, and compare version 1 against version 2 by eye.
 
 **Checkpoint:** you can explain every failure in your 20-email sample, and rerunning an unchanged prompt makes zero API calls.
 
