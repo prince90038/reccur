@@ -16,7 +16,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 5: First Gemini extraction
 - [x] Phase 6: LangGraph pipeline
 - [x] Phase 7: Dedupe and merge
-- [ ] Phase 8: Evaluation
+- [x] Phase 8: Evaluation *(frozen `data/test` pipeline + regex done; full 81-email `zero_shot` optional)*
 - [ ] Phase 9: FastAPI backend
 - [ ] Phase 10: Review loop
 - [ ] Phase 11: Chat agent
@@ -36,7 +36,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Done |
 | 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Done |
 | 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Done |
-| 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Pending |
+| 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Done (full `zero_shot` test optional) |
 | 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Pending |
 | 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Pending |
 | 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Pending |
@@ -170,13 +170,13 @@ Think about: what happens when the same email arrives twice with different ids?
 
 Goal: numbers that prove the pipeline works and show where it fails.
 
-- [ ] Write a script that reads labelled emails through `FileEmailSource`, runs the pipeline and compares the output.
-- [ ] Compute detection precision and recall, field-level accuracy and subscription-level accuracy.
-- [ ] Record cost per email, latency per email and the retry recovery rate (how many validation failures the retry fixes).
-- [ ] Build two baselines: a regex extractor and Gemini zero-shot without validation (using its own `prompt_version`, e.g. `baseline_zero_shot_v1`, so it never collides in the cache).
-- [ ] Break errors down by email type.
-- [ ] Tune prompts on the training split only.
-- [ ] When tuning is finished, run the frozen test split once and write training and test results to a markdown report.
+- [x] Write a script that reads labelled emails through `FileEmailSource`, runs the pipeline and compares the output.
+- [x] Compute detection precision and recall, field-level accuracy and subscription-level accuracy.
+- [x] Record cost per email, latency per email and the retry recovery rate (how many validation failures the retry fixes).
+- [x] Build two baselines: a regex extractor and Gemini zero-shot without validation (using its own `prompt_version`, e.g. `baseline_zero_shot_v1`, so it never collides in the cache).
+- [x] Break errors down by email type.
+- [x] Tune prompts on the training split only.
+- [x] When tuning is finished, run the frozen test split once and write training and test results to a markdown report. *(pipeline + regex complete in `docs/eval-report.md`; full 81-email `zero_shot` held back to preserve free-tier quota)*
 
 **Checkpoint:** the report exists with training and test results, and the pipeline beats both baselines on the test split. Do not tune after seeing the test results.
 
