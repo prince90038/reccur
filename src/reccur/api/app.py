@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from reccur import services
@@ -17,6 +17,10 @@ from reccur.api.deps import (
 from reccur.api.schemas import (
     CurrencySpendResponse,
     HealthResponse,
+    ResolveReviewResponse,
+    ReviewActionRequest,
+    ReviewEditRequest,
+    ReviewQueueItemResponse,
     ScanRequest,
     ScanResponse,
     SpendSummaryResponse,
@@ -87,6 +91,90 @@ def create_app() -> FastAPI:
         return SpendSummaryResponse(
             currencies=[CurrencySpendResponse.model_validate(item) for item in totals]
         )
+
+    def _run_review_action(
+        db: Session,
+        *,
+        review_id: int,
+        action: Literal["approve", "edit", "drop"],
+        resolved_by: str,
+        email_type=None,
+        items=None,
+    ) -> ResolveReviewResponse:
+        try:
+            kwargs: dict[str, object] = {
+                "review_id": review_id,
+                "action": action,
+                "resolved_by": resolved_by,
+            }
+            if email_type is not None:
+                kwargs["email_type"] = email_type
+            if items is not None:
+                kwargs["items"] = items
+            result = services.resolve_review_item(db, **kwargs)  # type: ignore[arg-type]
+            return ResolveReviewResponse.model_validate(result)
+        except services.ReviewNotFoundError as exc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        except services.ReviewAlreadyResolvedError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        except services.ReviewValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+
+    @app.get("/review", response_model=list[ReviewQueueItemResponse], tags=["review"])
+    def list_review(
+        db: DBSession,
+        resolved: Annotated[bool | None, Query()] = None,
+    ) -> list[ReviewQueueItemResponse]:
+        rows = services.list_review_items(db, resolved=resolved)
+        return [ReviewQueueItemResponse.model_validate(row) for row in rows]
+
+    @app.post(
+        "/review/{review_id}/approve",
+        response_model=ResolveReviewResponse,
+        tags=["review"],
+    )
+    def approve_review(
+        review_id: int,
+        db: DBSession,
+        payload: ReviewActionRequest | None = None,
+    ) -> ResolveReviewResponse:
+        actor = payload.resolved_by if payload is not None else "human"
+        return _run_review_action(db, review_id=review_id, action="approve", resolved_by=actor)
+
+    @app.post(
+        "/review/{review_id}/edit",
+        response_model=ResolveReviewResponse,
+        tags=["review"],
+    )
+    def edit_review(
+        review_id: int,
+        payload: ReviewEditRequest,
+        db: DBSession,
+    ) -> ResolveReviewResponse:
+        return _run_review_action(
+            db,
+            review_id=review_id,
+            action="edit",
+            resolved_by=payload.resolved_by,
+            email_type=payload.email_type,
+            items=payload.items,
+        )
+
+    @app.post(
+        "/review/{review_id}/drop",
+        response_model=ResolveReviewResponse,
+        tags=["review"],
+    )
+    def drop_review(
+        review_id: int,
+        db: DBSession,
+        payload: ReviewActionRequest | None = None,
+    ) -> ResolveReviewResponse:
+        actor = payload.resolved_by if payload is not None else "human"
+        return _run_review_action(db, review_id=review_id, action="drop", resolved_by=actor)
 
     return app
 

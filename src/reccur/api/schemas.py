@@ -1,10 +1,12 @@
 """Pydantic request and response models for the FastAPI HTTP layer."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from reccur.schemas import EmailType, ExtractedItem
 
 
 class HealthResponse(BaseModel):
@@ -58,5 +60,40 @@ class ScanResponse(BaseModel):
     non_subscription: int
     duplicates: int
     skipped_uncached: int
+    payments_inserted: int
+    events_inserted: int
+
+
+class ReviewQueueItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email_id: str
+    extracted_json: list[dict[str, Any]]
+    reason: str
+    resolved: bool
+    resolved_by: str | None
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class ReviewActionRequest(BaseModel):
+    resolved_by: str = Field(default="human", min_length=1, max_length=100)
+
+
+class ReviewEditRequest(ReviewActionRequest):
+    email_type: EmailType = EmailType.RECEIPT
+    items: list[ExtractedItem] = Field(min_length=1)
+
+
+class ResolveReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    review_id: int
+    email_id: str
+    action: str
+    resolved: bool
+    resolved_by: str
+    items_persisted: int
     payments_inserted: int
     events_inserted: int

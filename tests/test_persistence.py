@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from alembic import command
@@ -33,6 +33,12 @@ def db_engine():
 def session(db_engine) -> Generator[Session, None, None]:
     connection = db_engine.connect()
     transaction = connection.begin()
+    connection.execute(
+        text(
+            "TRUNCATE payments, subscription_events, subscriptions, "
+            "processed_emails, review_queue RESTART IDENTITY CASCADE"
+        )
+    )
     sess = Session(bind=connection, join_transaction_mode="create_savepoint")
     try:
         yield sess

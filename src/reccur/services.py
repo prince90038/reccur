@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from reccur.cleaning import normalize_email, prefilter
-from reccur.db.models import ProcessedEmail, Subscription
+from reccur.db.models import ProcessedEmail, ReviewQueueItem, Subscription
 from reccur.email_source import EmailSource
 from reccur.extractor import (
     DEFAULT_CACHE_PATH,
@@ -20,8 +22,8 @@ from reccur.extractor import (
     get_configured_model,
 )
 from reccur.persistence import PIPELINE_VERSION, compute_net_spend, persist_extraction
-from reccur.pipeline import run_email
-from reccur.schemas import NO_ITEM_EMAIL_TYPES, EmailType, ExtractionResult
+from reccur.pipeline import revalidate_item, run_email
+from reccur.schemas import NO_ITEM_EMAIL_TYPES, EmailType, ExtractedItem, ExtractionResult
 
 _TWO_PLACES = Decimal("0.01")
 
@@ -124,6 +126,166 @@ def get_spend_summary(session: Session) -> list[CurrencySpend]:
             )
         )
     return summaries
+
+
+class ReviewNotFoundError(LookupError):
+    """Raised when a review queue row does not exist."""
+
+
+class ReviewAlreadyResolvedError(RuntimeError):
+    """Raised when attempting to resolve an already-resolved review queue row."""
+
+
+class ReviewValidationError(ValueError):
+    """Raised when corrected review items fail schema or graph validation."""
+
+
+@dataclass(frozen=True)
+class ResolveReviewResult:
+    """Summary returned after atomically resolving a review queue item."""
+
+    review_id: int
+    email_id: str
+    action: str
+    resolved: bool
+    resolved_by: str
+    items_persisted: int
+    payments_inserted: int
+    events_inserted: int
+
+
+def list_review_items(
+    session: Session,
+    *,
+    resolved: bool | None = None,
+) -> list[ReviewQueueItem]:
+    """List review queue entries, optionally filtered by resolution state."""
+    stmt = select(ReviewQueueItem)
+    if resolved is not None:
+        stmt = stmt.where(ReviewQueueItem.resolved.is_(resolved))
+    stmt = stmt.order_by(ReviewQueueItem.resolved, ReviewQueueItem.created_at, ReviewQueueItem.id)
+    return list(session.execute(stmt).scalars().all())
+
+
+def resolve_review_item(
+    session: Session,
+    *,
+    review_id: int,
+    action: Literal["approve", "edit", "drop"],
+    email_type: EmailType = EmailType.RECEIPT,
+    items: list[ExtractedItem] | None = None,
+    resolved_by: str = "human",
+    received_date: date | None = None,
+    pipeline_version: str = PIPELINE_VERSION,
+) -> ResolveReviewResult:
+    """Atomically resolve a review queue row inside a single database transaction.
+
+    Uses SELECT ... FOR UPDATE to prevent double-clicks or concurrent requests from
+    inserting duplicate records; raises ReviewAlreadyResolvedError (409 Conflict)
+    when already resolved.
+    """
+    row = session.execute(
+        select(ReviewQueueItem).where(ReviewQueueItem.id == review_id).with_for_update()
+    ).scalar_one_or_none()
+    if row is None:
+        raise ReviewNotFoundError(f"Review item {review_id} not found")
+    if row.resolved:
+        raise ReviewAlreadyResolvedError(f"Review item {review_id} is already resolved")
+
+    proc = session.execute(
+        select(ProcessedEmail).where(ProcessedEmail.email_id == row.email_id)
+    ).scalar_one_or_none()
+    fallback_hash = f"review:{row.email_id}".ljust(64, "0")
+    content_hash = proc.content_hash if proc is not None else fallback_hash
+    effective_date = received_date or (
+        proc.processed_at.date() if proc is not None else date.today()
+    )
+
+    if action == "drop":
+        row.resolved = True
+        row.resolved_by = resolved_by
+        row.resolved_at = datetime.now(UTC)
+        if proc is not None:
+            proc.outcome = "review_dropped"
+        session.commit()
+        return ResolveReviewResult(
+            review_id=row.id,
+            email_id=row.email_id,
+            action=action,
+            resolved=True,
+            resolved_by=resolved_by,
+            items_persisted=0,
+            payments_inserted=0,
+            events_inserted=0,
+        )
+
+    if action == "approve":
+        try:
+            candidate_items = [ExtractedItem.model_validate(raw) for raw in row.extracted_json]
+        except ValidationError as exc:
+            session.rollback()
+            raise ReviewValidationError(f"Stored review items failed validation: {exc}") from exc
+        if proc is not None:
+            with contextlib.suppress(ValueError):
+                email_type = EmailType(proc.classification)
+    else:
+        candidate_items = items or []
+
+    if not candidate_items:
+        session.rollback()
+        raise ReviewValidationError("At least one item is required for approve/edit; use drop.")
+
+    email_dt = datetime.combine(effective_date, time.min, tzinfo=UTC)
+    total_payments = 0
+    total_events = 0
+
+    try:
+        for idx, raw_item in enumerate(candidate_items):
+            state = revalidate_item(
+                email_id=row.email_id,
+                email_type=email_type,
+                item=raw_item,
+                received_date=email_dt,
+            )
+            errors = state.get("validation_errors") or []
+            if errors or state.get("extraction") is None:
+                raise ReviewValidationError(
+                    f"Item {idx} failed pipeline validation: {'; '.join(errors)}"
+                )
+
+            persisted = persist_extraction(
+                session,
+                email_id=row.email_id,
+                content_hash=content_hash,
+                received_date=effective_date,
+                extraction=state["extraction"],
+                pipeline_version=pipeline_version,
+                item_index_offset=idx,
+                skip_idempotency_check=True,
+            )
+            total_payments += persisted.payments_inserted
+            total_events += persisted.events_inserted
+
+        row.resolved = True
+        row.resolved_by = resolved_by
+        row.resolved_at = datetime.now(UTC)
+        if proc is not None:
+            proc.outcome = "review_approved" if action == "approve" else "review_edited"
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+    return ResolveReviewResult(
+        review_id=row.id,
+        email_id=row.email_id,
+        action=action,
+        resolved=True,
+        resolved_by=resolved_by,
+        items_persisted=len(candidate_items),
+        payments_inserted=total_payments,
+        events_inserted=total_events,
+    )
 
 
 def scan_emails(

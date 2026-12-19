@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,12 @@ def session(db_engine) -> Generator[Session, None, None]:
     """Yield a transactional session that rolls back after each test."""
     connection = db_engine.connect()
     transaction = connection.begin()
+    connection.execute(
+        text(
+            "TRUNCATE payments, subscription_events, subscriptions, "
+            "processed_emails, review_queue RESTART IDENTITY CASCADE"
+        )
+    )
     sess = Session(bind=connection, join_transaction_mode="create_savepoint")
     try:
         yield sess

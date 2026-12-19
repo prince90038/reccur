@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from alembic import command
@@ -41,6 +42,12 @@ def db_engine():
 def db_session(db_engine) -> Generator[Session, None, None]:
     connection = db_engine.connect()
     transaction = connection.begin()
+    connection.execute(
+        text(
+            "TRUNCATE payments, subscription_events, subscriptions, "
+            "processed_emails, review_queue RESTART IDENTITY CASCADE"
+        )
+    )
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
     try:
         yield session

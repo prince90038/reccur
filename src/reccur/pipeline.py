@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, TypedDict
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -21,7 +21,7 @@ from reccur.extractor import (
     LLMClient,
     get_configured_model,
 )
-from reccur.schemas import NO_ITEM_EMAIL_TYPES, ExtractionResult
+from reccur.schemas import NO_ITEM_EMAIL_TYPES, EmailType, ExtractedItem, ExtractionResult
 
 DEFAULT_MAX_RETRIES = 1
 DEFAULT_CONFIDENCE_THRESHOLD = 0.75
@@ -338,3 +338,49 @@ def run_email(
         "human_override": False,
     }
     return graph.invoke(initial_state, config=config)
+
+
+def revalidate_item(
+    *,
+    email_id: str,
+    email_type: EmailType,
+    item: ExtractedItem,
+    received_date: datetime | None = None,
+    graph: Any | None = None,
+) -> PipelineState:
+    """Re-enter the LangGraph pipeline at the validate node with a human-corrected item.
+
+    Sets confidence to 1.0, marks human_override=True, and never calls the LLM.
+    """
+    active_graph = graph or build_pipeline(allow_live_calls=False)
+    corrected = item.model_copy(update={"confidence": 1.0})
+    extraction = ExtractionResult(email_type=email_type, items=[corrected])
+    email_dt = received_date or datetime.now(UTC)
+    synthetic_email = RawEmail(
+        email_id=email_id,
+        sender="human-review@local",
+        subject="Human review resolution",
+        body="Corrected via review queue.",
+        received_at=email_dt,
+    )
+    config = {"configurable": {"thread_id": f"review:{email_id}:{id(corrected)}"}}
+    active_graph.update_state(
+        config,
+        {
+            "email": synthetic_email,
+            "extraction": extraction,
+            "raw_extraction_json": None,
+            "validation_errors": [],
+            "retry_count": 0,
+            "max_retries": 0,
+            "confidence_threshold": 0.0,
+            "from_cache": False,
+            "latency_ms": 0.0,
+            "usage": None,
+            "review_reason": None,
+            "trace": [],
+            "human_override": True,
+        },
+        as_node="classify_and_extract",
+    )
+    return active_graph.invoke(None, config=config)

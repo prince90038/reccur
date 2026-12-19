@@ -18,7 +18,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 7: Dedupe and merge
 - [x] Phase 8: Evaluation *(frozen `data/test` pipeline + regex done; full 81-email `zero_shot` optional)*
 - [x] Phase 9: FastAPI backend
-- [ ] Phase 10: Review loop
+- [x] Phase 10: Review loop
 - [ ] Phase 11: Chat agent
 - [ ] Phase 12: Streamlit dashboard
 - [ ] Phase 13: Ship it
@@ -38,7 +38,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Done |
 | 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Done (full `zero_shot` test optional) |
 | 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Done |
-| 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Pending |
+| 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Done |
 | 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Pending |
 | 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Pending |
 | 13 | Ship it | Tracing, guardrails, containers, cloud deploy, README | 5 | Pending |
@@ -199,11 +199,11 @@ Think about: where should the business logic live, in the endpoint or below it?
 
 Goal: low-confidence and multi-item emails can be fixed by a human and reprocessed.
 
-- [ ] Add endpoints to list, approve, edit and drop review items.
-- [ ] Re-enter the graph at the validate node with corrected fields.
-- [ ] Accept a list of items for a multi-item receipt.
-- [ ] Insert the kept items and mark the row resolved inside a single database transaction.
-- [ ] Return `409 Conflict` if the row is already resolved.
+- [x] Add endpoints to list, approve, edit and drop review items.
+- [x] Re-enter the graph at the validate node with corrected fields.
+- [x] Accept a list of items for a multi-item receipt.
+- [x] Insert the kept items and mark the row resolved inside a single database transaction.
+- [x] Return `409 Conflict` if the row is already resolved.
 
 **Checkpoint:** a three-item receipt is resolved with two items kept and one dropped, the data is correct, and a second submit returns `409 Conflict`.
 
