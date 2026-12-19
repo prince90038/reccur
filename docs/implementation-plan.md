@@ -19,7 +19,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 8: Evaluation *(frozen `data/test` pipeline + regex done; full 81-email `zero_shot` optional)*
 - [x] Phase 9: FastAPI backend
 - [x] Phase 10: Review loop
-- [ ] Phase 11: Chat agent
+- [x] Phase 11: Chat agent
 - [ ] Phase 12: Streamlit dashboard
 - [ ] Phase 13: Ship it
 - [ ] Phase 14: Optional: real Gmail
@@ -39,7 +39,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Done (full `zero_shot` test optional) |
 | 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Done |
 | 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Done |
-| 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Pending |
+| 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Done |
 | 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Pending |
 | 13 | Ship it | Tracing, guardrails, containers, cloud deploy, README | 5 | Pending |
 | 14 | Optional: real Gmail | OAuth 2.0, incremental sync | later | Pending |
@@ -213,11 +213,11 @@ Think about: how do you stop a double-click from creating duplicate records?
 
 Goal: natural-language questions answered only from your data.
 
-- [ ] Write the tools as plain Python functions over SQL: active subscriptions, upcoming payments, totals per currency, stale subscriptions, review candidates, subscription details.
-- [ ] Start with LangGraph's prebuilt tool-calling agent, then rebuild it as a custom graph to see what it does.
-- [ ] Write a system prompt that forbids answers not backed by tool results.
-- [ ] Expose the agent through a `POST /chat` endpoint in FastAPI.
-- [ ] Test 10 questions against expected tool calls and expected numbers.
+- [x] Write the tools as plain Python functions over SQL: active subscriptions, upcoming payments, totals per currency, stale subscriptions, review candidates, subscription details.
+- [x] Start with LangGraph's prebuilt tool-calling agent, then rebuild it as a custom graph to see what it does. *(implemented directly as a custom `agent <-> tools` `StateGraph` using `google-genai` function declarations with zero extra LangChain bloat)*
+- [x] Write a system prompt that forbids answers not backed by tool results.
+- [x] Expose the agent through a `POST /chat` endpoint in FastAPI.
+- [x] Test 10 questions against expected tool calls and expected numbers.
 
 **Checkpoint:** answers match direct SQL results, and the agent says so when there is no data.
 

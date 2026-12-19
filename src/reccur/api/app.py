@@ -11,10 +11,14 @@ from reccur.api.deps import (
     EmailSourceFactory,
     build_scan_graph,
     get_cache,
+    get_chat_model,
     get_db,
     get_email_source_factory,
 )
 from reccur.api.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ChatToolCallResponse,
     CurrencySpendResponse,
     HealthResponse,
     ResolveReviewResponse,
@@ -26,11 +30,13 @@ from reccur.api.schemas import (
     SpendSummaryResponse,
     SubscriptionResponse,
 )
+from reccur.chat_agent import ChatModelClient, run_chat
 from reccur.extractor import ExtractionCache
 
 DBSession = Annotated[Session, Depends(get_db)]
 CacheDep = Annotated[ExtractionCache, Depends(get_cache)]
 SourceFactoryDep = Annotated[EmailSourceFactory, Depends(get_email_source_factory)]
+ChatModelDep = Annotated[ChatModelClient, Depends(get_chat_model)]
 
 
 def create_app() -> FastAPI:
@@ -175,6 +181,23 @@ def create_app() -> FastAPI:
     ) -> ResolveReviewResponse:
         actor = payload.resolved_by if payload is not None else "human"
         return _run_review_action(db, review_id=review_id, action="drop", resolved_by=actor)
+
+    @app.post("/chat", response_model=ChatResponse, tags=["chat"])
+    def chat(payload: ChatRequest, db: DBSession, model: ChatModelDep) -> ChatResponse:
+        result = run_chat(
+            session=db,
+            question=payload.question,
+            model=model,
+            as_of=payload.as_of,
+        )
+        return ChatResponse(
+            answer=result.answer,
+            tool_calls=[
+                ChatToolCallResponse(name=tc["name"], args=tc["args"], result=tc["result"])
+                for tc in result.tool_calls
+            ],
+            ungrounded_numbers=result.ungrounded_numbers,
+        )
 
     return app
 

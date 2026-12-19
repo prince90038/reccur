@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from reccur.chat_agent import ChatModelClient, GeminiChatModel
 from reccur.db.session import create_db_engine, create_session_factory
 from reccur.email_source import EmailSource, FileEmailSource
 from reccur.extractor import DEFAULT_CACHE_PATH, ExtractionCache
@@ -51,3 +52,8 @@ def build_email_source(split: str) -> EmailSource:
 def build_scan_graph(*, cache: ExtractionCache, allow_live_calls: bool) -> Any:
     """Return a compiled LangGraph pipeline configured for /scan."""
     return build_pipeline(cache=cache, allow_live_calls=allow_live_calls)
+
+
+def get_chat_model() -> ChatModelClient:
+    """Return the Gemini function-calling chat model client for /chat."""
+    return GeminiChatModel()

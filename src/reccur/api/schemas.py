@@ -97,3 +97,20 @@ class ResolveReviewResponse(BaseModel):
     items_persisted: int
     payments_inserted: int
     events_inserted: int
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    as_of: date | None = None
+
+
+class ChatToolCallResponse(BaseModel):
+    name: str
+    args: dict[str, Any]
+    result: Any
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    tool_calls: list[ChatToolCallResponse]
+    ungrounded_numbers: list[str]
