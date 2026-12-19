@@ -8,7 +8,7 @@ The build is split into 14 small phases, each ending in a checkpoint you can ver
 
 Mark each phase complete here (and update its row in the table below) once its checkpoint passes.
 
-- [ ] Phase 0: Project setup *(scaffolded; pre-commit install, CI push, and Postgres pending)*
+- [x] Phase 0: Project setup
 - [ ] Phase 1: Pydantic schemas
 - [ ] Phase 2: Synthetic data and email source
 - [ ] Phase 3: Database layer
@@ -28,7 +28,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 
 | Phase | Focus | What you'll learn | Plan week | Status |
 | --- | --- | --- | --- | --- |
-| 0 | Project setup | Project layout, Docker Compose, pytest, CI | 1 | In progress (scaffolded; Docker + CI push pending) |
+| 0 | Project setup | Project layout, Docker Compose, pytest, CI | 1 | Done |
 | 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Pending |
 | 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Pending |
 | 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Pending |
@@ -53,8 +53,8 @@ Goal: a clean repo where tests run and Postgres starts with one command.
 - [x] Write a `docker-compose.yml` with `postgres:16` (connect with `psql` once Docker Desktop is installed, or use Neon in Phase 3).
 - [x] Add ruff, pytest and pre-commit, then write one passing test.
 - [x] Add a CI workflow that runs lint and tests on push.
-- [ ] Run `uv run pre-commit install`, commit, and push to verify CI is green.
-- [ ] Start Postgres (`docker compose up -d`) and connect with `psql` (can defer until Phase 3).
+- [x] Run `uv run pre-commit install`, commit, and push to verify CI is green.
+- [x] Start Postgres (`docker compose up -d`) and connect with `psql` (can defer until Phase 3).
 
 **Checkpoint:** `docker compose up` starts Postgres, `pytest` passes, and CI is green.
 
