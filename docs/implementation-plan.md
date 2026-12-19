@@ -10,7 +10,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 
 - [x] Phase 0: Project setup
 - [x] Phase 1: Pydantic schemas
-- [ ] Phase 2: Synthetic data and email source
+- [x] Phase 2: Synthetic data and email source *(template-based; Gemini paraphrasing optional once API key is set)*
 - [ ] Phase 3: Database layer
 - [ ] Phase 4: Cleaning emails
 - [ ] Phase 5: First Gemini extraction
@@ -30,7 +30,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | --- | --- | --- | --- | --- |
 | 0 | Project setup | Project layout, Docker Compose, pytest, CI | 1 | Done |
 | 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Done |
-| 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Pending |
+| 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Done (Gemini paraphrase hook optional) |
 | 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Pending |
 | 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Pending |
 | 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Pending |
@@ -79,13 +79,13 @@ Think about: why `Decimal` for money and not `float`?
 
 Goal: a labelled dataset you trust, with a test split you never touch while tuning.
 
-- [ ] Write email templates for about 10 merchants, including Indian ones (Hotstar, Jio, UPI autopay).
-- [ ] Use Gemini to produce varied wording, formatting and HTML clutter.
-- [ ] Define a ground-truth JSONL format: email id, email type, expected items.
-- [ ] Generate train and test splits separately, with different templates and seeds.
-- [ ] Add hard negatives: unrelated bank alerts, one-time orders, promos, newsletters.
-- [ ] Read 20 emails by hand to catch bad labels.
-- [ ] Define an `EmailSource` protocol and a `FileEmailSource` that reads a split from disk. Everything later reads emails through it, and Phase 14 adds Gmail behind the same interface.
+- [x] Write email templates for about 10 merchants, including Indian ones (Hotstar, Jio, UPI autopay).
+- [ ] Use Gemini to produce varied wording, formatting and HTML clutter. *(varied wording, forwarding, and HTML clutter generated from templates; `--use-gemini` hook ready once `GEMINI_API_KEY` is set in Phase 5)*
+- [x] Define a ground-truth JSONL format: email id, email type, expected items.
+- [x] Generate train and test splits separately, with different templates and seeds.
+- [x] Add hard negatives: unrelated bank alerts, one-time orders, promos, newsletters.
+- [x] Read 20 emails by hand to catch bad labels.
+- [x] Define an `EmailSource` protocol and a `FileEmailSource` that reads a split from disk. Everything later reads emails through it, and Phase 14 adds Gmail behind the same interface.
 
 **Checkpoint:** `data/train` and `data/test` exist with label counts per email type, `FileEmailSource` reads both, and the test split is frozen.
 

@@ -1,0 +1,36 @@
+{
+  "split": "test",
+  "seed": 20269907,
+  "frozen": true,
+  "total_emails": 81,
+  "counts_by_email_type": {
+    "cancellation": 6,
+    "other": 16,
+    "payment_failed": 6,
+    "price_change": 5,
+    "promo": 10,
+    "receipt": 20,
+    "refund": 5,
+    "renewal_reminder": 8,
+    "trial_ending": 5
+  },
+  "counts_by_tag": {
+    "bank_alert": 7,
+    "duplicate": 1,
+    "forwarded": 15,
+    "hard_negative": 26,
+    "html_clutter": 15,
+    "multi_item": 3,
+    "newsletter": 5,
+    "no_amount": 5,
+    "one_time_order": 3,
+    "p2p_transfer": 1,
+    "price_change": 5,
+    "promo": 10,
+    "refund": 5,
+    "upi_autopay": 1
+  },
+  "emails_sha256": "f02c8449f01633cc418d18e49ab9ac3acb221a446f4439467bba3c9807adb6e1",
+  "labels_sha256": "d655feddde49ddecf38e3ceea6a1ff74e674dbc1ab6d4fa9a7a8178bf5112e80",
+  "generator": "scripts/generate_synthetic_data.py"
+}
