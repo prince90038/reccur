@@ -1,0 +1,267 @@
+# Reccur: Implementation Plan by Phase
+
+Dec 19, 2026 · @Prince Chauhan
+
+The build is split into 14 small phases, each ending in a checkpoint you can verify yourself.
+
+## Phase checklist
+
+Mark each phase complete here (and update its row in the table below) once its checkpoint passes.
+
+- [ ] Phase 0: Project setup *(scaffolded; pre-commit install, CI push, and Postgres pending)*
+- [ ] Phase 1: Pydantic schemas
+- [ ] Phase 2: Synthetic data and email source
+- [ ] Phase 3: Database layer
+- [ ] Phase 4: Cleaning emails
+- [ ] Phase 5: First Gemini extraction
+- [ ] Phase 6: LangGraph pipeline
+- [ ] Phase 7: Dedupe and merge
+- [ ] Phase 8: Evaluation
+- [ ] Phase 9: FastAPI backend
+- [ ] Phase 10: Review loop
+- [ ] Phase 11: Chat agent
+- [ ] Phase 12: Streamlit dashboard
+- [ ] Phase 13: Ship it
+- [ ] Phase 14: Optional: real Gmail
+
+## Phase overview
+
+| Phase | Focus | What you'll learn | Plan week | Status |
+| --- | --- | --- | --- | --- |
+| 0 | Project setup | Project layout, Docker Compose, pytest, CI | 1 | In progress (scaffolded; Docker + CI push pending) |
+| 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Pending |
+| 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Pending |
+| 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Pending |
+| 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Pending |
+| 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Pending |
+| 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Pending |
+| 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Pending |
+| 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Pending |
+| 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Pending |
+| 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Pending |
+| 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Pending |
+| 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Pending |
+| 13 | Ship it | Tracing, guardrails, containers, cloud deploy, README | 5 | Pending |
+| 14 | Optional: real Gmail | OAuth 2.0, incremental sync | later | Pending |
+
+## Phase 0: Project setup
+
+Goal: a clean repo where tests run and Postgres starts with one command.
+
+- [x] Create the repo and initialise it with `uv init` (`reccur`).
+- [x] Lay out folders: `src/reccur`, `tests`, `data`, `scripts`.
+- [x] Write a `docker-compose.yml` with `postgres:16` (connect with `psql` once Docker Desktop is installed, or use Neon in Phase 3).
+- [x] Add ruff, pytest and pre-commit, then write one passing test.
+- [x] Add a CI workflow that runs lint and tests on push.
+- [ ] Run `uv run pre-commit install`, commit, and push to verify CI is green.
+- [ ] Start Postgres (`docker compose up -d`) and connect with `psql` (can defer until Phase 3).
+
+**Checkpoint:** `docker compose up` starts Postgres, `pytest` passes, and CI is green.
+
+Think about: why pin the Postgres major version instead of using `latest`?
+
+## Phase 1: Pydantic schemas
+
+Goal: define the contract between the LLM and the rest of your code.
+
+- [ ] Create enums: `EmailType`, `Frequency`, `EventType`.
+- [ ] Create `ExtractedItem`: `merchant`, `plan_name`, `account_hint`, `amount` (optional), `currency`, `frequency`, `event_date`, `next_renewal_date`, `confidence`.
+- [ ] Create `ExtractionResult`: email type plus a list of items, so multi-item receipts can be flagged.
+- [ ] Make validation depend on `EmailType`: promo and other emails carry no items, and cancellation and trial-ending items may have no amount because no charge happened.
+- [ ] Whenever an amount is present, require it to be greater than zero. Also require an ISO currency code and a confidence between 0 and 1.
+- [ ] Write tests for valid and invalid examples, including emails with no items and items with no amount.
+
+**Checkpoint:** at least 10 unit tests pass, and invalid inputs raise `ValidationError`.
+
+Think about: why `Decimal` for money and not `float`?
+
+## Phase 2: Synthetic data and ground truth
+
+Goal: a labelled dataset you trust, with a test split you never touch while tuning.
+
+- [ ] Write email templates for about 10 merchants, including Indian ones (Hotstar, Jio, UPI autopay).
+- [ ] Use Gemini to produce varied wording, formatting and HTML clutter.
+- [ ] Define a ground-truth JSONL format: email id, email type, expected items.
+- [ ] Generate train and test splits separately, with different templates and seeds.
+- [ ] Add hard negatives: unrelated bank alerts, one-time orders, promos, newsletters.
+- [ ] Read 20 emails by hand to catch bad labels.
+- [ ] Define an `EmailSource` protocol and a `FileEmailSource` that reads a split from disk. Everything later reads emails through it, and Phase 14 adds Gmail behind the same interface.
+
+**Checkpoint:** `data/train` and `data/test` exist with label counts per email type, `FileEmailSource` reads both, and the test split is frozen.
+
+Think about: what could make synthetic data too easy, and how would you notice?
+
+## Phase 3: Database layer
+
+Goal: the five tables exist, and the constraints enforce your dedupe rules.
+
+- [ ] Write SQLAlchemy models for `subscriptions`, `payments`, `subscription_events`, `processed_emails` and `review_queue`.
+- [ ] Create the first Alembic migration and test upgrade and downgrade.
+- [ ] Add `UNIQUE NULLS NOT DISTINCT` on `(merchant, currency, plan_name, account_hint)`.
+- [ ] Make payments idempotent on `(source_email_id, item_index)`, not on the email id alone, so a multi-item receipt can store several payments without a schema change.
+- [ ] Write small repository functions for insert and upsert.
+- [ ] Test that inserting the same subscription twice yields one row, including when plan and account hint are empty, and that the same `(source_email_id, item_index)` twice yields one payment.
+- [ ] Add a `services: postgres:16` container to the CI workflow so the database tests run in CI.
+
+**Checkpoint:** migrations run up and down, and the constraint tests pass.
+
+Think about: what would break if the unique key were a plain `UNIQUE` with NULL columns?
+
+## Phase 4: Cleaning emails
+
+Goal: deterministic code that prepares emails before any LLM call, so later failures are never caused by HTML noise or sensitive data.
+
+- [ ] Write `normalize`: strip HTML, truncate long threads, compute a content hash.
+- [ ] Write `redact`: mask card numbers, account numbers and long digit strings.
+- [ ] Write pre-filter rules on sender and keywords.
+- [ ] Write tests first, from real-looking examples in your dataset.
+- [ ] Measure how many negatives the filter drops and whether any positives are lost.
+
+**Checkpoint:** unit tests pass, and the pre-filter keeps 100% of training positives.
+
+Think about: what is the cost of a false negative here compared with a false positive?
+
+## Phase 5: First Gemini extraction
+
+Goal: one plain function that turns a cleaned email into an `ExtractionResult`, with no LangGraph yet.
+
+- [ ] Get a Gemini API key and install the SDK.
+- [ ] Write `extract(email_text) -> ExtractionResult` using structured output with your Pydantic schema.
+- [ ] Keep the prompt in a versioned constant, `PROMPT_VERSION`.
+- [ ] Add a local response cache keyed on `(content_hash, prompt_version, model)`, so reruns cost nothing and prompt edits never serve stale answers.
+- [ ] Run it on 20 cleaned training emails and print the results.
+- [ ] Study the failures, change the prompt, and compare version 1 against version 2 by eye.
+
+**Checkpoint:** you can explain every failure in your 20-email sample, and rerunning an unchanged prompt makes zero API calls.
+
+Think about: which failures are prompt problems and which are schema problems?
+
+## Phase 6: LangGraph pipeline
+
+Goal: wrap Phases 4 and 5 in a graph with branching and retries.
+
+- [ ] First build a toy two-node graph to learn state, nodes and edges.
+- [ ] Define the pipeline state: email, normalized text, extraction, errors, retry count.
+- [ ] Add nodes: normalize and redact, pre-filter, classify and extract, validate.
+- [ ] Add a conditional edge so non-subscription emails exit early.
+- [ ] Add a validate-and-retry loop with a retry counter, then route failures to the review queue.
+- [ ] Add a checkpointer and run the graph over the training set.
+
+**Checkpoint:** the graph diagram prints, 100 emails run end to end, and you can trace one email that retried.
+
+Think about: which decisions belong in graph edges and which inside a node?
+
+## Phase 7: Dedupe, merge and persist
+
+Goal: repeated and related emails collapse into the right records.
+
+- [ ] Write merchant name normalization.
+- [ ] Match subscriptions on `(merchant, currency, plan_name, account_hint)`, never on amount.
+- [ ] On an amount change, update the subscription and write a `price_change` event.
+- [ ] Add charge-level dedupe for a receipt and a bank alert within 2 days.
+- [ ] Make persistence idempotent using `email_id` and `content_hash`.
+- [ ] Test that a refund nets against the charge and does **not** overwrite `last_charge_date`.
+
+**Checkpoint:** running the pipeline twice changes nothing, a price hike creates one subscription and one event, and a refund preserves `last_charge_date`.
+
+Think about: what happens when the same email arrives twice with different ids?
+
+## Phase 8: Evaluation
+
+Goal: numbers that prove the pipeline works and show where it fails.
+
+- [ ] Write a script that reads labelled emails through `FileEmailSource`, runs the pipeline and compares the output.
+- [ ] Compute detection precision and recall, field-level accuracy and subscription-level accuracy.
+- [ ] Record cost per email, latency per email and the retry recovery rate (how many validation failures the retry fixes).
+- [ ] Build two baselines: a regex extractor and Gemini zero-shot without validation (using its own `prompt_version`, e.g. `baseline_zero_shot_v1`, so it never collides in the cache).
+- [ ] Break errors down by email type.
+- [ ] Tune prompts on the training split only.
+- [ ] When tuning is finished, run the frozen test split once and write training and test results to a markdown report.
+
+**Checkpoint:** the report exists with training and test results, and the pipeline beats both baselines on the test split. Do not tune after seeing the test results.
+
+Think about: which metric would an interviewer challenge first, and why?
+
+## Phase 9: FastAPI backend
+
+Goal: expose the pipeline and the data over HTTP.
+
+- [ ] Create the app, a database session dependency and response models.
+- [ ] Build endpoints: run a scan, list subscriptions, list upcoming payments, get the spend summary.
+- [ ] Return totals grouped per currency.
+- [ ] Write API tests with `TestClient`.
+
+**Checkpoint:** the Swagger page lists every endpoint, and the API tests pass.
+
+Think about: where should the business logic live, in the endpoint or below it?
+
+## Phase 10: Review loop
+
+Goal: low-confidence and multi-item emails can be fixed by a human and reprocessed.
+
+- [ ] Add endpoints to list, approve, edit and drop review items.
+- [ ] Re-enter the graph at the validate node with corrected fields.
+- [ ] Accept a list of items for a multi-item receipt.
+- [ ] Insert the kept items and mark the row resolved inside a single database transaction.
+- [ ] Return `409 Conflict` if the row is already resolved.
+
+**Checkpoint:** a three-item receipt is resolved with two items kept and one dropped, the data is correct, and a second submit returns `409 Conflict`.
+
+Think about: how do you stop a double-click from creating duplicate records?
+
+## Phase 11: Chat agent
+
+Goal: natural-language questions answered only from your data.
+
+- [ ] Write the tools as plain Python functions over SQL: active subscriptions, upcoming payments, totals per currency, stale subscriptions, review candidates, subscription details.
+- [ ] Start with LangGraph's prebuilt tool-calling agent, then rebuild it as a custom graph to see what it does.
+- [ ] Write a system prompt that forbids answers not backed by tool results.
+- [ ] Expose the agent through a `POST /chat` endpoint in FastAPI.
+- [ ] Test 10 questions against expected tool calls and expected numbers.
+
+**Checkpoint:** answers match direct SQL results, and the agent says so when there is no data.
+
+Think about: how would you detect the agent inventing a number?
+
+## Phase 12: Streamlit dashboard
+
+Goal: a demo-ready UI over the API.
+
+- [ ] Build tabs: subscriptions, upcoming payments, spend, review queue, chat.
+- [ ] Draw spend charts per currency.
+- [ ] Wire the review tab to the resolve endpoints.
+- [ ] Wire the chat tab to `POST /chat` over HTTP, never by importing the agent directly.
+- [ ] Add a button that loads the demo dataset into a fresh database.
+
+**Checkpoint:** you can demo the full flow from an empty database in under 3 minutes.
+
+Think about: what does Streamlit re-run on every click, and how does that affect your design?
+
+## Phase 13: Ship it
+
+Goal: a public demo, a tracing view and a README that sells the project.
+
+- [ ] Add LangSmith tracing.
+- [ ] Add guardrails before sharing the URL: a maximum number of emails per scan, a per-minute rate limit on `/chat` and `/scan`, and a Gemini API budget cap or alert.
+- [ ] Write Dockerfiles for the API and the dashboard.
+- [ ] Deploy to Cloud Run with a free-tier Neon database, and keep secrets out of the repo.
+- [ ] Publish the verified Phase 8 test results, and re-run the test split only if the pipeline has changed.
+- [ ] Record a demo GIF and screenshots.
+- [ ] Write the README: architecture diagram, eval table, limitations, how to run locally.
+
+**Checkpoint:** a public URL works with demo data, the guardrails are on, and the README is complete.
+
+Think about: what limitation would you rather state yourself than have an interviewer find?
+
+## Phase 14: Optional real Gmail
+
+Goal: connect your own mailbox without changing the pipeline.
+
+- [ ] Implement `GmailEmailSource` behind the existing interface.
+- [ ] Use OAuth 2.0 with `gmail.readonly`, in testing mode, with your own account only.
+- [ ] Redact before any LLM call and store only extracted fields.
+- [ ] Add incremental sync using `historyId` and a scheduled scan.
+
+**Checkpoint:** your own mailbox scans end to end, and the synthetic demo still works.
+
+Think about: what would change if this were a public app with other users' mailboxes?

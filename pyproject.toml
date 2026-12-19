@@ -1,0 +1,35 @@
+[project]
+name = "reccur"
+version = "0.1.0"
+description = "Agentic subscription and payment tracker built with LangGraph, Gemini, FastAPI, PostgreSQL, and Streamlit."
+readme = "README.md"
+authors = [
+    { name = "Prince Chauhan", email = "prince.chauhan.90038@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+reccur = "reccur:main"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
