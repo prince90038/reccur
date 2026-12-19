@@ -14,7 +14,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 3: Database layer
 - [x] Phase 4: Cleaning emails
 - [x] Phase 5: First Gemini extraction
-- [ ] Phase 6: LangGraph pipeline
+- [x] Phase 6: LangGraph pipeline
 - [ ] Phase 7: Dedupe and merge
 - [ ] Phase 8: Evaluation
 - [ ] Phase 9: FastAPI backend
@@ -34,7 +34,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Done |
 | 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Done |
 | 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Done |
-| 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Pending |
+| 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Done |
 | 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Pending |
 | 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Pending |
 | 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Pending |
@@ -140,12 +140,12 @@ Think about: which failures are prompt problems and which are schema problems?
 
 Goal: wrap Phases 4 and 5 in a graph with branching and retries.
 
-- [ ] First build a toy two-node graph to learn state, nodes and edges.
-- [ ] Define the pipeline state: email, normalized text, extraction, errors, retry count.
-- [ ] Add nodes: normalize and redact, pre-filter, classify and extract, validate.
-- [ ] Add a conditional edge so non-subscription emails exit early.
-- [ ] Add a validate-and-retry loop with a retry counter, then route failures to the review queue.
-- [ ] Add a checkpointer and run the graph over the training set.
+- [x] First build a toy two-node graph to learn state, nodes and edges.
+- [x] Define the pipeline state: email, normalized text, extraction, errors, retry count.
+- [x] Add nodes: normalize and redact, pre-filter, classify and extract, validate.
+- [x] Add a conditional edge so non-subscription emails exit early.
+- [x] Add a validate-and-retry loop with a retry counter, then route failures to the review queue.
+- [x] Add a checkpointer and run the graph over the training set.
 
 **Checkpoint:** the graph diagram prints, 100 emails run end to end, and you can trace one email that retried.
 

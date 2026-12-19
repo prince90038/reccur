@@ -193,7 +193,13 @@ def normalize_email(email: RawEmail, *, max_chars: int = 4000) -> NormalizedEmai
     redacted_body = redact(clean_body)
     redacted_subject = redact(clean_subject)
     content_hash = compute_content_hash(email.sender, clean_subject, clean_body)
-    clean_text = f"From: {email.sender}\nSubject: {redacted_subject}\n\n{redacted_body}"
+    received_date = email.received_at.date().isoformat()
+    clean_text = (
+        f"From: {email.sender}\n"
+        f"Date: {received_date}\n"
+        f"Subject: {redacted_subject}\n\n"
+        f"{redacted_body}"
+    )
     return NormalizedEmail(
         email_id=email.email_id,
         sender=email.sender.strip().lower(),
