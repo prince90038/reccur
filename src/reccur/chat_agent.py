@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -40,6 +41,7 @@ class ModelTurn:
 
     text: str | None = None
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    raw_content: Any = None
 
 
 class ChatModelClient(Protocol):
@@ -80,11 +82,16 @@ class GeminiChatModel:
                     types.Content(role="user", parts=[types.Part.from_text(text=msg["content"])])
                 )
             elif role == "assistant_tool_calls":
-                parts = [
-                    types.Part.from_function_call(name=tc["name"], args=tc.get("args") or {})
-                    for tc in msg["tool_calls"]
-                ]
-                contents.append(types.Content(role="model", parts=parts))
+                raw_content = msg.get("raw_content")
+                if raw_content is not None:
+                    # Preserve Gemini's exact model Content including thought_signature parts.
+                    contents.append(raw_content)
+                else:
+                    parts = [
+                        types.Part.from_function_call(name=tc["name"], args=tc.get("args") or {})
+                        for tc in msg["tool_calls"]
+                    ]
+                    contents.append(types.Content(role="model", parts=parts))
             elif role == "tool":
                 contents.append(
                     types.Content(
@@ -112,8 +119,76 @@ class GeminiChatModel:
             calls = [
                 {"name": fc.name, "args": dict(fc.args or {})} for fc in response.function_calls
             ]
-            return ModelTurn(tool_calls=calls)
+            raw_content = response.candidates[0].content if response.candidates else None
+            return ModelTurn(tool_calls=calls, raw_content=raw_content)
         return ModelTurn(text=(response.text or "").strip())
+
+    def stream_turn(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> Iterator[ModelTurn | str]:
+        """Yield text token strings as they stream, or a single ModelTurn if calling tools."""
+        contents = self._build_contents(messages)
+        declarations = [types.FunctionDeclaration(**spec) for spec in tools]
+        stream = self._client.models.generate_content_stream(
+            model=self._model,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.0,
+                tools=[types.Tool(function_declarations=declarations)],
+            ),
+        )
+        emitted_text = False
+        for chunk in stream:
+            if chunk.function_calls:
+                calls = [
+                    {"name": fc.name, "args": dict(fc.args or {})} for fc in chunk.function_calls
+                ]
+                raw_content = chunk.candidates[0].content if chunk.candidates else None
+                yield ModelTurn(tool_calls=calls, raw_content=raw_content)
+                return
+            if chunk.text:
+                emitted_text = True
+                yield chunk.text
+        if not emitted_text:
+            yield ModelTurn(text="")
+
+    def _build_contents(self, messages: list[dict[str, Any]]) -> list[types.Content]:
+        contents: list[types.Content] = []
+        for msg in messages:
+            role = msg["role"]
+            if role == "user":
+                contents.append(
+                    types.Content(role="user", parts=[types.Part.from_text(text=msg["content"])])
+                )
+            elif role == "assistant_tool_calls":
+                raw_content = msg.get("raw_content")
+                if raw_content is not None:
+                    # Preserve Gemini's exact model Content including thought_signature parts.
+                    contents.append(raw_content)
+                else:
+                    parts = [
+                        types.Part.from_function_call(name=tc["name"], args=tc.get("args") or {})
+                        for tc in msg["tool_calls"]
+                    ]
+                    contents.append(types.Content(role="model", parts=parts))
+            elif role == "tool":
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_function_response(
+                                name=msg["name"],
+                                response={"result": msg["result"]},
+                            )
+                        ],
+                    )
+                )
+        return contents
 
 
 class ChatState(TypedDict, total=False):
@@ -204,7 +279,11 @@ def build_chat_graph(
                 "steps": steps,
                 "messages": [
                     *state["messages"],
-                    {"role": "assistant_tool_calls", "tool_calls": turn.tool_calls},
+                    {
+                        "role": "assistant_tool_calls",
+                        "tool_calls": turn.tool_calls,
+                        "raw_content": turn.raw_content,
+                    },
                 ],
             }
         return {
@@ -292,3 +371,86 @@ def run_chat(
         tool_calls=state.get("tool_calls_made", []),
         ungrounded_numbers=ungrounded,
     )
+
+
+def stream_chat(
+    *,
+    session: Session,
+    question: str,
+    model: ChatModelClient,
+    as_of: date | None = None,
+    max_steps: int = 5,
+) -> Iterator[dict[str, Any]]:
+    """Stream tool progress events, final text tokens, and grounding check over the SQL tools."""
+    registry = build_tool_registry(session, as_of=as_of)
+    messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
+    tool_calls_made: list[dict[str, Any]] = []
+    tool_results: list[Any] = []
+    answer_parts: list[str] = []
+
+    for step in range(1, max_steps + 1):
+        pending_turn: ModelTurn | None = None
+        stream_fn = getattr(model, "stream_turn", None)
+        if callable(stream_fn):
+            for event in stream_fn(
+                system_prompt=CHAT_SYSTEM_PROMPT,
+                messages=messages,
+                tools=TOOL_SPECS,
+            ):
+                if isinstance(event, str):
+                    answer_parts.append(event)
+                    yield {"type": "token", "text": event}
+                else:
+                    pending_turn = event
+        else:
+            pending_turn = model.invoke(
+                system_prompt=CHAT_SYSTEM_PROMPT,
+                messages=messages,
+                tools=TOOL_SPECS,
+            )
+
+        if pending_turn is not None and pending_turn.tool_calls and step < max_steps:
+            messages.append(
+                {
+                    "role": "assistant_tool_calls",
+                    "tool_calls": pending_turn.tool_calls,
+                    "raw_content": pending_turn.raw_content,
+                }
+            )
+            for call in pending_turn.tool_calls:
+                name = call["name"]
+                args = call.get("args") or {}
+                yield {"type": "tool_call", "name": name, "args": args}
+                fn = registry.get(name)
+                if fn is None:
+                    output: Any = {"error": f"Unknown tool: {name}"}
+                else:
+                    try:
+                        output = fn(**args)
+                    except TypeError as exc:
+                        output = {"error": f"Invalid arguments for {name}: {exc}"}
+                tool_calls_made.append({"name": name, "args": args, "result": output})
+                tool_results.append(output)
+                yield {"type": "tool_result", "name": name}
+                messages.append(
+                    {
+                        "role": "tool",
+                        "name": name,
+                        "result": json.loads(json.dumps(output, default=str)),
+                    }
+                )
+            continue
+
+        if not answer_parts and pending_turn is not None and pending_turn.text:
+            answer_parts.append(pending_turn.text)
+            yield {"type": "token", "text": pending_turn.text}
+        break
+
+    final_answer = "".join(answer_parts).strip() or "I do not have enough data to answer that."
+    ungrounded = find_ungrounded_numbers(final_answer, tool_results, question=question)
+    yield {
+        "type": "done",
+        "answer": final_answer,
+        "tool_calls": tool_calls_made,
+        "ungrounded_numbers": ungrounded,
+    }

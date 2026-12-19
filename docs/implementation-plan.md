@@ -20,7 +20,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 9: FastAPI backend
 - [x] Phase 10: Review loop
 - [x] Phase 11: Chat agent
-- [ ] Phase 12: Streamlit dashboard
+- [x] Phase 12: Streamlit dashboard
 - [ ] Phase 13: Ship it
 - [ ] Phase 14: Optional: real Gmail
 
@@ -40,7 +40,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Done |
 | 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Done |
 | 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Done |
-| 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Pending |
+| 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Done |
 | 13 | Ship it | Tracing, guardrails, containers, cloud deploy, README | 5 | Pending |
 | 14 | Optional: real Gmail | OAuth 2.0, incremental sync | later | Pending |
 
@@ -227,11 +227,11 @@ Think about: how would you detect the agent inventing a number?
 
 Goal: a demo-ready UI over the API.
 
-- [ ] Build tabs: subscriptions, upcoming payments, spend, review queue, chat.
-- [ ] Draw spend charts per currency.
-- [ ] Wire the review tab to the resolve endpoints.
-- [ ] Wire the chat tab to `POST /chat` over HTTP, never by importing the agent directly.
-- [ ] Add a button that loads the demo dataset into a fresh database.
+- [x] Build tabs: subscriptions, upcoming payments, spend, review queue, chat.
+- [x] Draw spend charts per currency.
+- [x] Wire the review tab to the resolve endpoints.
+- [x] Wire the chat tab to `POST /chat` over HTTP, never by importing the agent directly.
+- [x] Add a button that loads the demo dataset into a fresh database.
 
 **Checkpoint:** you can demo the full flow from an empty database in under 3 minutes.
 

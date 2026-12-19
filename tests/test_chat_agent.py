@@ -360,3 +360,80 @@ def test_detects_invented_number_not_in_tool_results(db_session: Session) -> Non
     assert "999.99" in result.ungrounded_numbers
     assert "20.00" not in result.ungrounded_numbers
     assert find_ungrounded_numbers("Paid 100 INR", [{"amount": "100.00"}]) == []
+
+
+def test_preserves_raw_content_for_gemini_thought_signatures(db_session: Session) -> None:
+    _seed_dataset(db_session)
+    sentinel_content = {"opaque": "thought_signature_bytes"}
+    seen_messages: list[dict[str, Any]] = []
+
+    class SignatureCheckingModel:
+        def __init__(self) -> None:
+            self.step = 0
+
+        def invoke(
+            self,
+            *,
+            system_prompt: str,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]],
+        ) -> ModelTurn:
+            if self.step == 0:
+                self.step += 1
+                return ModelTurn(
+                    tool_calls=[{"name": "get_totals_per_currency", "args": {}}],
+                    raw_content=sentinel_content,
+                )
+            seen_messages.extend(messages)
+            return ModelTurn(text="Monthly INR 218.67")
+
+    result = run_chat(
+        session=db_session,
+        question="Monthly spend?",
+        model=SignatureCheckingModel(),
+        as_of=AS_OF,
+    )
+    assert result.answer == "Monthly INR 218.67"
+    assistant_turn = next(m for m in seen_messages if m["role"] == "assistant_tool_calls")
+    assert assistant_turn["raw_content"] is sentinel_content
+
+
+def test_chat_stream_emits_sse_events(db_session: Session) -> None:
+    import json
+
+    _seed_dataset(db_session)
+
+    class StreamingFakeModel:
+        def __init__(self) -> None:
+            self.step = 0
+
+        def invoke(self, **_: Any) -> ModelTurn:
+            return ModelTurn(text="fallback")
+
+        def stream_turn(self, **_: Any):
+            if self.step == 0:
+                self.step += 1
+                yield ModelTurn(tool_calls=[{"name": "get_totals_per_currency", "args": {}}])
+                return
+            yield "Monthly INR "
+            yield "218.67"
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_chat_model] = lambda: StreamingFakeModel()
+
+    with (
+        TestClient(app) as client,
+        client.stream(
+            "POST",
+            "/chat/stream",
+            json={"question": "Monthly spend?", "as_of": AS_OF.isoformat()},
+        ) as resp,
+    ):
+        assert resp.status_code == 200
+        events = [json.loads(line[6:]) for line in resp.iter_lines() if line.startswith("data: ")]
+
+    types = [e["type"] for e in events]
+    assert types == ["tool_call", "tool_result", "token", "token", "done"]
+    assert events[-1]["answer"] == "Monthly INR 218.67"
+    assert events[-1]["ungrounded_numbers"] == []

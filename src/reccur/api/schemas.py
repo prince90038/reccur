@@ -48,6 +48,7 @@ class ScanRequest(BaseModel):
     split: Literal["train", "test"] = "train"
     limit: int = Field(default=20, ge=1, le=50)
     allow_live_calls: bool = False
+    reset_existing: bool = False
 
 
 class ScanResponse(BaseModel):

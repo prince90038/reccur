@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from reccur.cleaning import normalize_email, prefilter
@@ -299,8 +299,18 @@ def scan_emails(
     model: str | None = None,
     prompt_version: str = PROMPT_VERSION,
     pipeline_version: str = PIPELINE_VERSION,
+    reset_existing: bool = False,
 ) -> ScanSummary:
     """Fetch emails from source, run the LangGraph pipeline, and persist idempotently."""
+    if reset_existing:
+        session.execute(
+            text(
+                "TRUNCATE payments, subscription_events, subscriptions, "
+                "processed_emails, review_queue RESTART IDENTITY CASCADE"
+            )
+        )
+        session.commit()
+
     summary = ScanSummary()
     emails = source.fetch_emails(limit=limit)
     active_cache = cache if cache is not None else ExtractionCache(DEFAULT_CACHE_PATH)

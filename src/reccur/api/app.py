@@ -1,9 +1,12 @@
 """FastAPI application exposing Reccur's pipeline and subscription data over HTTP."""
 
+import json
+from collections.abc import Iterator
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from reccur import services
@@ -30,7 +33,7 @@ from reccur.api.schemas import (
     SpendSummaryResponse,
     SubscriptionResponse,
 )
-from reccur.chat_agent import ChatModelClient, run_chat
+from reccur.chat_agent import ChatModelClient, run_chat, stream_chat
 from reccur.extractor import ExtractionCache
 
 DBSession = Annotated[Session, Depends(get_db)]
@@ -67,6 +70,7 @@ def create_app() -> FastAPI:
             limit=payload.limit,
             cache=cache,
             allow_live_calls=payload.allow_live_calls,
+            reset_existing=payload.reset_existing,
         )
         return ScanResponse.model_validate(summary)
 
@@ -197,6 +201,27 @@ def create_app() -> FastAPI:
                 for tc in result.tool_calls
             ],
             ungrounded_numbers=result.ungrounded_numbers,
+        )
+
+    @app.post("/chat/stream", tags=["chat"])
+    def chat_stream(payload: ChatRequest, db: DBSession, model: ChatModelDep) -> StreamingResponse:
+        def event_generator() -> Iterator[str]:
+            try:
+                for event in stream_chat(
+                    session=db,
+                    question=payload.question,
+                    model=model,
+                    as_of=payload.as_of,
+                ):
+                    yield f"data: {json.dumps(event, default=str)}\n\n"
+            except Exception as exc:
+                err_event = {"type": "error", "detail": str(exc)}
+                yield f"data: {json.dumps(err_event)}\n\n"
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     return app
