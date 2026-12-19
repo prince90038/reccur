@@ -11,7 +11,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 0: Project setup
 - [x] Phase 1: Pydantic schemas
 - [x] Phase 2: Synthetic data and email source *(template-based; Gemini paraphrasing optional once API key is set)*
-- [ ] Phase 3: Database layer
+- [x] Phase 3: Database layer
 - [ ] Phase 4: Cleaning emails
 - [ ] Phase 5: First Gemini extraction
 - [ ] Phase 6: LangGraph pipeline
@@ -31,7 +31,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 0 | Project setup | Project layout, Docker Compose, pytest, CI | 1 | Done |
 | 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Done |
 | 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Done (Gemini paraphrase hook optional) |
-| 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Pending |
+| 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Done |
 | 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Pending |
 | 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Pending |
 | 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Pending |
@@ -95,13 +95,13 @@ Think about: what could make synthetic data too easy, and how would you notice?
 
 Goal: the five tables exist, and the constraints enforce your dedupe rules.
 
-- [ ] Write SQLAlchemy models for `subscriptions`, `payments`, `subscription_events`, `processed_emails` and `review_queue`.
-- [ ] Create the first Alembic migration and test upgrade and downgrade.
-- [ ] Add `UNIQUE NULLS NOT DISTINCT` on `(merchant, currency, plan_name, account_hint)`.
-- [ ] Make payments idempotent on `(source_email_id, item_index)`, not on the email id alone, so a multi-item receipt can store several payments without a schema change.
-- [ ] Write small repository functions for insert and upsert.
-- [ ] Test that inserting the same subscription twice yields one row, including when plan and account hint are empty, and that the same `(source_email_id, item_index)` twice yields one payment.
-- [ ] Add a `services: postgres:16` container to the CI workflow so the database tests run in CI.
+- [x] Write SQLAlchemy models for `subscriptions`, `payments`, `subscription_events`, `processed_emails` and `review_queue`.
+- [x] Create the first Alembic migration and test upgrade and downgrade.
+- [x] Add `UNIQUE NULLS NOT DISTINCT` on `(merchant, currency, plan_name, account_hint)`.
+- [x] Make payments idempotent on `(source_email_id, item_index)`, not on the email id alone, so a multi-item receipt can store several payments without a schema change.
+- [x] Write small repository functions for insert and upsert.
+- [x] Test that inserting the same subscription twice yields one row, including when plan and account hint are empty, and that the same `(source_email_id, item_index)` twice yields one payment.
+- [x] Add a `services: postgres:16` container to the CI workflow so the database tests run in CI.
 
 **Checkpoint:** migrations run up and down, and the constraint tests pass.
 
