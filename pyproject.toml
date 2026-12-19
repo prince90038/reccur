@@ -7,7 +7,9 @@ authors = [
     { name = "Prince Chauhan", email = "prince.chauhan.90038@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+]
 
 [project.scripts]
 reccur = "reccur:main"

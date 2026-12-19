@@ -1,0 +1,41 @@
+# Version control and CI
+.git
+.gitignore
+.github
+.pre-commit-config.yaml
+
+# Python virtual environment and build artifacts
+.venv
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Local environment and secrets
+.env
+.env.*
+
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local LLM cache and logs (review data/ in Phase 13 when shipping demo data)
+data/cache/
+*.log
+
+# Tests, docs, and local Docker files
+tests/
+docs/
+README.md
+docker-compose.yml
+Dockerfile*
+.dockerignore
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

@@ -9,7 +9,7 @@ The build is split into 14 small phases, each ending in a checkpoint you can ver
 Mark each phase complete here (and update its row in the table below) once its checkpoint passes.
 
 - [x] Phase 0: Project setup
-- [ ] Phase 1: Pydantic schemas
+- [x] Phase 1: Pydantic schemas
 - [ ] Phase 2: Synthetic data and email source
 - [ ] Phase 3: Database layer
 - [ ] Phase 4: Cleaning emails
@@ -29,7 +29,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | Phase | Focus | What you'll learn | Plan week | Status |
 | --- | --- | --- | --- | --- |
 | 0 | Project setup | Project layout, Docker Compose, pytest, CI | 1 | Done |
-| 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Pending |
+| 1 | Pydantic schemas | Validation, enums, conditional validators, money as Decimal | 1 | Done |
 | 2 | Synthetic data and email source | LLM data generation, labels, train and test splits, the EmailSource interface | 1 | Pending |
 | 3 | Database layer | SQLAlchemy, Alembic, constraints, upserts, CI with Postgres | 1 | Pending |
 | 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Pending |
@@ -64,12 +64,12 @@ Think about: why pin the Postgres major version instead of using `latest`?
 
 Goal: define the contract between the LLM and the rest of your code.
 
-- [ ] Create enums: `EmailType`, `Frequency`, `EventType`.
-- [ ] Create `ExtractedItem`: `merchant`, `plan_name`, `account_hint`, `amount` (optional), `currency`, `frequency`, `event_date`, `next_renewal_date`, `confidence`.
-- [ ] Create `ExtractionResult`: email type plus a list of items, so multi-item receipts can be flagged.
-- [ ] Make validation depend on `EmailType`: promo and other emails carry no items, and cancellation and trial-ending items may have no amount because no charge happened.
-- [ ] Whenever an amount is present, require it to be greater than zero. Also require an ISO currency code and a confidence between 0 and 1.
-- [ ] Write tests for valid and invalid examples, including emails with no items and items with no amount.
+- [x] Create enums: `EmailType`, `Frequency`, `EventType`.
+- [x] Create `ExtractedItem`: `merchant`, `plan_name`, `account_hint`, `amount` (optional), `currency`, `frequency`, `event_date`, `next_renewal_date`, `confidence`.
+- [x] Create `ExtractionResult`: email type plus a list of items, so multi-item receipts can be flagged.
+- [x] Make validation depend on `EmailType`: promo and other emails carry no items, and cancellation and trial-ending items may have no amount because no charge happened.
+- [x] Whenever an amount is present, require it to be greater than zero. Also require an ISO currency code and a confidence between 0 and 1.
+- [x] Write tests for valid and invalid examples, including emails with no items and items with no amount.
 
 **Checkpoint:** at least 10 unit tests pass, and invalid inputs raise `ValidationError`.
 
