@@ -17,7 +17,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 6: LangGraph pipeline
 - [x] Phase 7: Dedupe and merge
 - [x] Phase 8: Evaluation *(frozen `data/test` pipeline + regex done; full 81-email `zero_shot` optional)*
-- [ ] Phase 9: FastAPI backend
+- [x] Phase 9: FastAPI backend
 - [ ] Phase 10: Review loop
 - [ ] Phase 11: Chat agent
 - [ ] Phase 12: Streamlit dashboard
@@ -37,7 +37,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Done |
 | 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Done |
 | 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Done (full `zero_shot` test optional) |
-| 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Pending |
+| 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Done |
 | 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Pending |
 | 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Pending |
 | 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Pending |
@@ -186,10 +186,10 @@ Think about: which metric would an interviewer challenge first, and why?
 
 Goal: expose the pipeline and the data over HTTP.
 
-- [ ] Create the app, a database session dependency and response models.
-- [ ] Build endpoints: run a scan, list subscriptions, list upcoming payments, get the spend summary.
-- [ ] Return totals grouped per currency.
-- [ ] Write API tests with `TestClient`.
+- [x] Create the app, a database session dependency and response models.
+- [x] Build endpoints: run a scan, list subscriptions, list upcoming payments, get the spend summary.
+- [x] Return totals grouped per currency.
+- [x] Write API tests with `TestClient`.
 
 **Checkpoint:** the Swagger page lists every endpoint, and the API tests pass.
 
