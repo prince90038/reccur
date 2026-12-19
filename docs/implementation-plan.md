@@ -15,7 +15,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 4: Cleaning emails
 - [x] Phase 5: First Gemini extraction
 - [x] Phase 6: LangGraph pipeline
-- [ ] Phase 7: Dedupe and merge
+- [x] Phase 7: Dedupe and merge
 - [ ] Phase 8: Evaluation
 - [ ] Phase 9: FastAPI backend
 - [ ] Phase 10: Review loop
@@ -35,7 +35,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 4 | Cleaning emails | Normalization, redaction, pre-filter rules | 2 | Done |
 | 5 | First Gemini extraction | Structured output, prompt iteration, response caching | 2 | Done |
 | 6 | LangGraph pipeline | State, nodes, conditional edges, retries, checkpointer | 2 | Done |
-| 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Pending |
+| 7 | Dedupe and merge | Idempotency, matching keys, price history | 3 | Done |
 | 8 | Evaluation | Precision and recall, baselines, cost and latency, one frozen test run | 3 | Pending |
 | 9 | FastAPI backend | Routers, dependencies, response models, API tests | 4 | Pending |
 | 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Pending |
@@ -155,12 +155,12 @@ Think about: which decisions belong in graph edges and which inside a node?
 
 Goal: repeated and related emails collapse into the right records.
 
-- [ ] Write merchant name normalization.
-- [ ] Match subscriptions on `(merchant, currency, plan_name, account_hint)`, never on amount.
-- [ ] On an amount change, update the subscription and write a `price_change` event.
-- [ ] Add charge-level dedupe for a receipt and a bank alert within 2 days.
-- [ ] Make persistence idempotent using `email_id` and `content_hash`.
-- [ ] Test that a refund nets against the charge and does **not** overwrite `last_charge_date`.
+- [x] Write merchant name normalization.
+- [x] Match subscriptions on `(merchant, currency, plan_name, account_hint)`, never on amount.
+- [x] On an amount change, update the subscription and write a `price_change` event.
+- [x] Add charge-level dedupe for a receipt and a bank alert within 2 days.
+- [x] Make persistence idempotent using `email_id` and `content_hash`.
+- [x] Test that a refund nets against the charge and does **not** overwrite `last_charge_date`.
 
 **Checkpoint:** running the pipeline twice changes nothing, a price hike creates one subscription and one event, and a refund preserves `last_charge_date`.
 
