@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from reccur!")
+"""Reccur — agentic subscription and payment tracker."""

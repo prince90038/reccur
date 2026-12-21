@@ -85,37 +85,7 @@ class GeminiChatModel:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
     ) -> ModelTurn:
-        contents: list[types.Content] = []
-        for msg in messages:
-            role = msg["role"]
-            if role == "user":
-                contents.append(
-                    types.Content(role="user", parts=[types.Part.from_text(text=msg["content"])])
-                )
-            elif role == "assistant_tool_calls":
-                raw_content = msg.get("raw_content")
-                if raw_content is not None:
-                    # Preserve Gemini's exact model Content including thought_signature parts.
-                    contents.append(raw_content)
-                else:
-                    parts = [
-                        types.Part.from_function_call(name=tc["name"], args=tc.get("args") or {})
-                        for tc in msg["tool_calls"]
-                    ]
-                    contents.append(types.Content(role="model", parts=parts))
-            elif role == "tool":
-                contents.append(
-                    types.Content(
-                        role="user",
-                        parts=[
-                            types.Part.from_function_response(
-                                name=msg["name"],
-                                response={"result": msg["result"]},
-                            )
-                        ],
-                    )
-                )
-
+        contents = self._build_contents(messages)
         config_kwargs: dict[str, Any] = {
             "system_instruction": system_prompt,
             "temperature": 0.0,

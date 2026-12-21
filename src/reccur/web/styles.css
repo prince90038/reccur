@@ -780,10 +780,6 @@ html[data-theme="light"] .warn-chip {
   width: 190px;
 }
 
-.section-note {
-  margin: 0 0 0.85rem;
-}
-
 /* Cards & tables */
 .card {
   background: var(--surface);

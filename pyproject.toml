@@ -1,7 +1,7 @@
 [project]
 name = "reccur"
 version = "0.1.0"
-description = "Agentic subscription and payment tracker built with LangGraph, Gemini, FastAPI, PostgreSQL, and Streamlit."
+description = "Agentic subscription and payment tracker built with LangGraph, Gemini, FastAPI, and PostgreSQL."
 readme = "README.md"
 authors = [
     { name = "Prince Chauhan", email = "prince.chauhan.90038@gmail.com" }
@@ -16,12 +16,8 @@ dependencies = [
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "sqlalchemy>=2.1.10",
-    "streamlit>=1.68.0",
     "uvicorn>=0.58.0",
 ]
-
-[project.scripts]
-reccur = "reccur:main"
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]

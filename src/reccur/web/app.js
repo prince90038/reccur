@@ -1166,7 +1166,6 @@
       content: "",
       status: "Thinking…",
       streaming: true,
-      toolCalls: [],
       ungrounded: [],
     };
     state.chatMessages.push(assistantMsg);
@@ -1213,7 +1212,6 @@
             } else if (event.type === "done") {
               assistantMsg.status = "";
               assistantMsg.content = event.answer || assistantMsg.content;
-              assistantMsg.toolCalls = event.tool_calls || [];
               assistantMsg.ungrounded = event.ungrounded_numbers || [];
             } else if (event.type === "error") {
               assistantMsg.status = "";
