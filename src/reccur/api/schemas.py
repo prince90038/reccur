@@ -115,3 +115,37 @@ class ChatResponse(BaseModel):
     answer: str
     tool_calls: list[ChatToolCallResponse]
     ungrounded_numbers: list[str]
+
+
+class InsightHighlightResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    level: Literal["info", "warn", "alert"]
+    category: str
+    title: str
+    detail: str
+    action_type: str | None = None
+    action_target: str | None = None
+
+
+class InsightsResponse(BaseModel):
+    as_of: str
+    snapshot_hash: str
+    highlights: list[InsightHighlightResponse]
+    facts: dict[str, Any]
+
+
+class AiInsightsRequest(BaseModel):
+    as_of: date | None = None
+    force_refresh: bool = False
+
+
+class AiInsightsResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    summary: str
+    bullets: list[str]
+    ungrounded_numbers: list[str]
+    snapshot_hash: str
+    cached: bool
+    generated_at: str

@@ -20,9 +20,20 @@ from sqlalchemy.orm import Session
 from reccur.chat_tools import TOOL_SPECS, build_tool_registry
 from reccur.extractor import get_configured_model
 
+OUT_OF_SCOPE_RESPONSE = (
+    "I can only answer questions about your tracked subscriptions and payments — "
+    "active subscriptions, upcoming renewals, spend totals per currency, stale subscriptions, "
+    "review candidates, and price history."
+)
+
 CHAT_SYSTEM_PROMPT = """You are Reccur's subscription assistant.
 
-STRICT GROUNDING RULES:
+STRICT SCOPE & GROUNDING RULES:
+- ONLY answer questions about the user's tracked subscriptions, payments, renewals, spend totals,
+  stale subscriptions, review candidates, or subscription price history.
+- REFUSE all unrelated requests (coding help, writing code, general math, trivia, recipes,
+  creative writing, or general chat) WITHOUT calling any tool. Respond with a single polite
+  sentence explaining what you can help with.
 - Answer ONLY using data returned by your SQL tools in this conversation.
 - NEVER invent, guess, estimate, or convert amounts between currencies (no FX conversion).
 - NEVER compute totals yourself — always call `get_totals_per_currency`.
@@ -105,15 +116,17 @@ class GeminiChatModel:
                     )
                 )
 
-        declarations = [types.FunctionDeclaration(**spec) for spec in tools]
+        config_kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": 0.0,
+        }
+        if tools:
+            declarations = [types.FunctionDeclaration(**spec) for spec in tools]
+            config_kwargs["tools"] = [types.Tool(function_declarations=declarations)]
         response = self._client.models.generate_content(
             model=self._model,
             contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.0,
-                tools=[types.Tool(function_declarations=declarations)],
-            ),
+            config=types.GenerateContentConfig(**config_kwargs),
         )
         if response.function_calls:
             calls = [
@@ -360,6 +373,14 @@ def run_chat(
             "max_steps": max_steps,
         }
     )
+    tool_calls_made = state.get("tool_calls_made", [])
+    if not tool_calls_made:
+        # Code-level scope guardrail: never pass through off-topic answers lacking SQL tool calls.
+        return ChatResult(
+            answer=OUT_OF_SCOPE_RESPONSE,
+            tool_calls=[],
+            ungrounded_numbers=[],
+        )
     answer = state["final_answer"]
     ungrounded = find_ungrounded_numbers(
         answer,
@@ -368,7 +389,7 @@ def run_chat(
     )
     return ChatResult(
         answer=answer,
-        tool_calls=state.get("tool_calls_made", []),
+        tool_calls=tool_calls_made,
         ungrounded_numbers=ungrounded,
     )
 
@@ -398,8 +419,9 @@ def stream_chat(
                 tools=TOOL_SPECS,
             ):
                 if isinstance(event, str):
-                    answer_parts.append(event)
-                    yield {"type": "token", "text": event}
+                    if tool_calls_made:
+                        answer_parts.append(event)
+                        yield {"type": "token", "text": event}
                 else:
                     pending_turn = event
         else:
@@ -441,13 +463,27 @@ def stream_chat(
                 )
             continue
 
+        if not tool_calls_made:
+            # Discard off-topic responses that called zero SQL tools.
+            answer_parts = [OUT_OF_SCOPE_RESPONSE]
+            yield {"type": "token", "text": OUT_OF_SCOPE_RESPONSE}
+            break
+
         if not answer_parts and pending_turn is not None and pending_turn.text:
             answer_parts.append(pending_turn.text)
             yield {"type": "token", "text": pending_turn.text}
         break
 
-    final_answer = "".join(answer_parts).strip() or "I do not have enough data to answer that."
-    ungrounded = find_ungrounded_numbers(final_answer, tool_results, question=question)
+    final_answer = (
+        OUT_OF_SCOPE_RESPONSE
+        if not tool_calls_made
+        else ("".join(answer_parts).strip() or "I do not have enough data to answer that.")
+    )
+    ungrounded = (
+        []
+        if not tool_calls_made
+        else find_ungrounded_numbers(final_answer, tool_results, question=question)
+    )
     yield {
         "type": "done",
         "answer": final_answer,

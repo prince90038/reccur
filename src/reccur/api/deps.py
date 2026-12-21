@@ -10,6 +10,7 @@ from reccur.chat_agent import ChatModelClient, GeminiChatModel
 from reccur.db.session import create_db_engine, create_session_factory
 from reccur.email_source import EmailSource, FileEmailSource
 from reccur.extractor import DEFAULT_CACHE_PATH, ExtractionCache
+from reccur.insights import DEFAULT_INSIGHTS_CACHE_PATH
 from reccur.pipeline import build_pipeline
 
 EmailSourceFactory = Callable[[str], EmailSource]
@@ -57,3 +58,8 @@ def build_scan_graph(*, cache: ExtractionCache, allow_live_calls: bool) -> Any:
 def get_chat_model() -> ChatModelClient:
     """Return the Gemini function-calling chat model client for /chat."""
     return GeminiChatModel()
+
+
+def get_insights_cache_path() -> Path:
+    """Return the local cache path used by POST /insights/ai."""
+    return DEFAULT_INSIGHTS_CACHE_PATH

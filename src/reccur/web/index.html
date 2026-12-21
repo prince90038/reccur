@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Reccur — Subscription &amp; Payment Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/ui/styles.css" />
+    <script src="/ui/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+      <aside
+        class="sidebar"
+        id="sidebar"
+        aria-label="Controls and dataset"
+        aria-hidden="true"
+        inert
+      >
+        <div class="sidebar-head">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">R</span>
+            <div>
+              <div class="brand-name">Reccur</div>
+              <div class="brand-sub">Subscription Tracker</div>
+            </div>
+          </div>
+          <button
+            id="btn-sidebar-close"
+            type="button"
+            class="icon-btn"
+            aria-label="Close menu"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="api-status" id="api-status" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="api-status-text">Connecting…</span>
+        </div>
+
+        <section class="side-section">
+          <h2 class="side-heading">Load Demo Dataset</h2>
+          <label class="field-label" for="demo-split">Dataset split</label>
+          <select id="demo-split" class="control">
+            <option value="test" selected>Test sample (56 ready)</option>
+            <option value="train">Train sample (4 ready)</option>
+          </select>
+
+          <div class="slider-row">
+            <label class="field-label" for="demo-limit">Max emails</label>
+            <span class="mono" id="demo-limit-val">30</span>
+          </div>
+          <input id="demo-limit" type="range" min="1" max="50" value="30" class="range" />
+
+          <label class="toggle-row">
+            <span>Replace existing data</span>
+            <input id="demo-replace" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Allow live AI analysis</span>
+            <input id="demo-live" type="checkbox" />
+          </label>
+
+          <button id="btn-load-demo" type="button" class="btn btn-primary btn-full">
+            Load Demo Dataset
+          </button>
+          <p class="side-note" id="scan-summary" hidden></p>
+        </section>
+
+        <section class="side-section">
+          <h2 class="side-heading">Time Context</h2>
+          <label class="toggle-row">
+            <span>Custom reference date</span>
+            <input id="use-custom-date" type="checkbox" />
+          </label>
+          <input id="custom-date" type="date" value="2026-09-01" class="control" disabled />
+        </section>
+
+        <div class="side-footer">
+          <a href="/docs" target="_blank" rel="noreferrer" class="side-link">API Docs ↗</a>
+          <button id="btn-theme" type="button" class="btn btn-ghost btn-sm" aria-label="Toggle theme">
+            Light mode
+          </button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button
+              id="btn-menu"
+              type="button"
+              class="menu-btn"
+              aria-label="Open menu"
+              aria-expanded="false"
+              aria-controls="sidebar"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path
+                  d="M4 7h16M4 12h16M4 17h16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+            <span class="brand-mark brand-mark-sm" aria-hidden="true">R</span>
+            <div>
+              <h1 class="page-title">Reccur</h1>
+              <p class="page-sub">Your recurring spend, renewals, and billing alerts</p>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <span class="muted mono" id="last-updated"></span>
+            <button id="btn-export-csv" type="button" class="btn btn-ghost">Export CSV</button>
+            <button id="btn-refresh" type="button" class="btn btn-secondary">Refresh</button>
+          </div>
+        </header>
+
+        <section class="kpi-grid" aria-label="Key metrics">
+          <article class="kpi-card">
+            <div class="kpi-label">Active Subscriptions</div>
+            <div class="kpi-value" id="kpi-active">0</div>
+            <div class="kpi-hint" id="kpi-total">0 tracked total</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-label">Upcoming (30d)</div>
+            <div class="kpi-value" id="kpi-upcoming">0</div>
+            <div class="kpi-hint">Scheduled renewals</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-label">Currencies</div>
+            <div class="kpi-value" id="kpi-currencies">0</div>
+            <div class="kpi-hint">Tracked separately</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-label">Pending Review</div>
+            <div class="kpi-value" id="kpi-review">0</div>
+            <div class="kpi-hint">Items needing your check</div>
+          </article>
+        </section>
+
+        <section class="spend-top" aria-label="Spend by currency">
+          <div class="section-head">
+            <h2 class="section-title">Spend by Currency</h2>
+            <span class="muted">Hover charts for details · Click a merchant slice to filter</span>
+          </div>
+          <div class="spend-grid" id="spend-container"></div>
+        </section>
+
+        <section class="insights-section" aria-label="Subscription insights">
+          <div class="card insights-card">
+            <div class="insights-head">
+              <div>
+                <h2 class="section-title">Insights</h2>
+                <span class="muted" id="insights-sub">
+                  Highlights and AI summary from your subscriptions
+                </span>
+              </div>
+              <div class="insights-actions">
+                <button id="btn-ai-insights" type="button" class="btn btn-primary btn-sm">
+                  ✨ Generate AI Brief
+                </button>
+                <button id="btn-ai-refresh" type="button" class="btn btn-ghost btn-sm" hidden>
+                  Regenerate
+                </button>
+              </div>
+            </div>
+            <div class="insight-chips" id="insight-chips"></div>
+            <div class="ai-brief" id="ai-brief" hidden>
+              <div class="ai-brief-body" id="ai-brief-body"></div>
+              <div class="ai-brief-meta" id="ai-brief-meta"></div>
+            </div>
+          </div>
+        </section>
+
+        <nav class="tablist" role="tablist" aria-label="Dashboard sections">
+          <button
+            role="tab"
+            type="button"
+            class="tab active"
+            id="tab-subscriptions"
+            aria-selected="true"
+            aria-controls="panel-subscriptions"
+            data-tab="subscriptions"
+          >
+            Subscriptions
+          </button>
+          <button
+            role="tab"
+            type="button"
+            class="tab"
+            id="tab-upcoming"
+            aria-selected="false"
+            aria-controls="panel-upcoming"
+            data-tab="upcoming"
+          >
+            Upcoming Payments
+          </button>
+          <button
+            role="tab"
+            type="button"
+            class="tab"
+            id="tab-review"
+            aria-selected="false"
+            aria-controls="panel-review"
+            data-tab="review"
+          >
+            Review Queue
+            <span class="tab-badge" id="tab-review-badge" hidden>0</span>
+          </button>
+        </nav>
+
+        <section
+          role="tabpanel"
+          id="panel-subscriptions"
+          aria-labelledby="tab-subscriptions"
+          class="panel"
+        >
+          <div class="toolbar">
+            <div class="segmented" role="group" aria-label="Filter by status">
+              <button type="button" class="seg active" data-status="">All</button>
+              <button type="button" class="seg" data-status="active">Active</button>
+              <button type="button" class="seg" data-status="cancelled">Cancelled</button>
+              <button type="button" class="seg" data-status="stale">Stale</button>
+            </div>
+            <input
+              id="subs-search"
+              type="search"
+              class="control search-input"
+              placeholder="Search merchant or plan…"
+              aria-label="Search merchant or plan"
+            />
+          </div>
+          <div class="card table-wrap" id="subs-container"></div>
+        </section>
+
+        <section
+          role="tabpanel"
+          id="panel-upcoming"
+          aria-labelledby="tab-upcoming"
+          class="panel"
+          hidden
+        >
+          <div class="toolbar">
+            <div class="slider-inline">
+              <label class="field-label" for="upcoming-days">Look-ahead window</label>
+              <input id="upcoming-days" type="range" min="7" max="180" value="30" class="range" />
+              <span class="mono" id="upcoming-days-val">30 days</span>
+            </div>
+            <span class="muted" id="upcoming-count"></span>
+          </div>
+          <div class="card table-wrap" id="upcoming-container"></div>
+        </section>
+
+        <section
+          role="tabpanel"
+          id="panel-review"
+          aria-labelledby="tab-review"
+          class="panel"
+          hidden
+        >
+          <div class="toolbar">
+            <label class="toggle-row inline-toggle">
+              <input id="review-show-resolved" type="checkbox" />
+              <span>Show resolved items</span>
+            </label>
+          </div>
+          <div class="review-list" id="review-container"></div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Floating bottom-right chat launcher & popup -->
+    <button
+      id="chat-fab"
+      type="button"
+      class="chat-fab"
+      aria-expanded="false"
+      aria-controls="chat-popup"
+    >
+      <span aria-hidden="true">💬</span> Ask AI
+    </button>
+
+    <section id="chat-popup" class="chat-popup" aria-label="Reccur Assistant" hidden>
+      <header class="chat-header">
+        <div>
+          <div class="chat-title">Reccur Assistant</div>
+          <div class="chat-subtitle">Ask about your subscriptions and spending</div>
+        </div>
+        <div class="chat-actions">
+          <button
+            id="chat-expand"
+            type="button"
+            class="icon-btn"
+            title="Expand full view"
+            aria-label="Expand full view"
+          >
+            ⤢
+          </button>
+          <button
+            id="chat-clear"
+            type="button"
+            class="icon-btn"
+            title="Clear chat"
+            aria-label="Clear chat"
+          >
+            Clear
+          </button>
+          <button
+            id="chat-close"
+            type="button"
+            class="icon-btn"
+            title="Close chat"
+            aria-label="Close chat"
+          >
+            ✕
+          </button>
+        </div>
+      </header>
+      <div class="chat-messages" id="chat-messages" aria-live="polite"></div>
+      <form id="chat-form" class="chat-form">
+        <input
+          id="chat-input"
+          type="text"
+          class="control"
+          placeholder="Ask about spend, renewals, stale…"
+          autocomplete="off"
+          required
+        />
+        <button id="chat-send" type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </section>
+
+    <dialog id="chat-dialog" class="chat-dialog" aria-label="Reccur Assistant full view">
+      <header class="chat-header">
+        <div>
+          <div class="chat-title">Reccur Assistant</div>
+          <div class="chat-subtitle">Full view · Ask about your subscriptions</div>
+        </div>
+        <div class="chat-actions">
+          <button id="dlg-clear" type="button" class="icon-btn">Clear</button>
+          <button id="dlg-close" type="button" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+      </header>
+      <div class="chat-messages chat-messages-full" id="dlg-messages" aria-live="polite"></div>
+      <form id="dlg-form" class="chat-form">
+        <input
+          id="dlg-input"
+          type="text"
+          class="control"
+          placeholder="Ask about active subscriptions, renewals, spend, stale charges…"
+          autocomplete="off"
+          required
+        />
+        <button id="dlg-send" type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </dialog>
+
+    <div id="chart-tooltip" class="chart-tooltip" role="tooltip" hidden></div>
+    <div class="toast-host" id="toast-host" aria-live="assertive"></div>
+  </body>
+</html>

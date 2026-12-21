@@ -21,7 +21,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 - [x] Phase 10: Review loop
 - [x] Phase 11: Chat agent
 - [x] Phase 12: Streamlit dashboard
-- [ ] Phase 13: Ship it
+- [ ] Phase 13: Ship it *(LangSmith tracing + guardrails done; Dockerfiles/deploy/demo pending)*
 - [ ] Phase 14: Optional: real Gmail
 
 ## Phase overview
@@ -41,7 +41,7 @@ Mark each phase complete here (and update its row in the table below) once its c
 | 10 | Review loop | Human-in-the-loop, re-entering a graph, transactions | 4 | Done |
 | 11 | Chat agent | Tool calling, grounding answers in SQL, a chat endpoint | 4 | Done |
 | 12 | Streamlit dashboard | App state, charts, calling an API | 4 | Done |
-| 13 | Ship it | Tracing, guardrails, containers, cloud deploy, README | 5 | Pending |
+| 13 | Ship it | Tracing, guardrails, containers, cloud deploy, README | 5 | In progress (tracing + guardrails done) |
 | 14 | Optional: real Gmail | OAuth 2.0, incremental sync | later | Pending |
 
 ## Phase 0: Project setup
@@ -241,8 +241,8 @@ Think about: what does Streamlit re-run on every click, and how does that affect
 
 Goal: a public demo, a tracing view and a README that sells the project.
 
-- [ ] Add LangSmith tracing.
-- [ ] Add guardrails before sharing the URL: a maximum number of emails per scan, a per-minute rate limit on `/chat` and `/scan`, and a Gemini API budget cap or alert.
+- [x] Add LangSmith tracing.
+- [x] Add guardrails before sharing the URL: a maximum number of emails per scan, a per-minute rate limit on `/chat` and `/scan`, and a Gemini API budget cap or alert. *(plus code-level off-topic chat refusal when zero SQL tools are called)*
 - [ ] Write Dockerfiles for the API and the dashboard.
 - [ ] Deploy to Cloud Run with a free-tier Neon database, and keep secrets out of the repo.
 - [ ] Publish the verified Phase 8 test results, and re-run the test split only if the pipeline has changed.

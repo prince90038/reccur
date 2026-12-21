@@ -3,10 +3,12 @@
 import json
 from collections.abc import Iterator
 from datetime import date
+from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from reccur import services
@@ -17,13 +19,18 @@ from reccur.api.deps import (
     get_chat_model,
     get_db,
     get_email_source_factory,
+    get_insights_cache_path,
 )
 from reccur.api.schemas import (
+    AiInsightsRequest,
+    AiInsightsResponse,
     ChatRequest,
     ChatResponse,
     ChatToolCallResponse,
     CurrencySpendResponse,
     HealthResponse,
+    InsightHighlightResponse,
+    InsightsResponse,
     ResolveReviewResponse,
     ReviewActionRequest,
     ReviewEditRequest,
@@ -35,20 +42,73 @@ from reccur.api.schemas import (
 )
 from reccur.chat_agent import ChatModelClient, run_chat, stream_chat
 from reccur.extractor import ExtractionCache
+from reccur.guardrails import (
+    DailyCallBudget,
+    SlidingWindowRateLimiter,
+    get_chat_rate_limit_per_min,
+    get_daily_live_llm_budget,
+    get_max_emails_per_scan,
+    get_scan_rate_limit_per_min,
+)
+from reccur.insights import (
+    build_insights_snapshot,
+    generate_ai_insights,
+    get_cached_ai_insights,
+)
+from reccur.observability import configure_langsmith
 
 DBSession = Annotated[Session, Depends(get_db)]
 CacheDep = Annotated[ExtractionCache, Depends(get_cache)]
 SourceFactoryDep = Annotated[EmailSourceFactory, Depends(get_email_source_factory)]
 ChatModelDep = Annotated[ChatModelClient, Depends(get_chat_model)]
+InsightsCachePathDep = Annotated[Path, Depends(get_insights_cache_path)]
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
+    tracing = configure_langsmith()
+    chat_limiter = SlidingWindowRateLimiter(max_requests=get_chat_rate_limit_per_min())
+    scan_limiter = SlidingWindowRateLimiter(max_requests=get_scan_rate_limit_per_min())
+    daily_budget = DailyCallBudget(max_calls_per_day=get_daily_live_llm_budget())
+    max_scan_emails = get_max_emails_per_scan()
+
     app = FastAPI(
         title="Reccur API",
         version="0.1.0",
         description="Subscription and payment tracker powered by LangGraph, Gemini, and Postgres.",
     )
+    app.state.tracing = tracing
+    app.state.chat_limiter = chat_limiter
+    app.state.scan_limiter = scan_limiter
+    app.state.daily_budget = daily_budget
+
+    def _client_key(request: Request) -> str:
+        return request.client.host if request.client is not None else "unknown"
+
+    def _enforce_rate_limit(limiter: SlidingWindowRateLimiter, request: Request, name: str) -> None:
+        result = limiter.check(_client_key(request))
+        if not result.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded for {name}. Try again shortly.",
+                headers={"Retry-After": str(result.retry_after_seconds)},
+            )
+
+    def _consume_budget(count: int = 1) -> None:
+        if not daily_budget.try_consume(count):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Daily live LLM call budget reached. Try again tomorrow.",
+            )
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        return RedirectResponse(url="/ui/", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
+    if WEB_DIR.is_dir():
+        app.mount("/ui", StaticFiles(directory=WEB_DIR, html=True), name="ui")
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health() -> HealthResponse:
@@ -57,10 +117,19 @@ def create_app() -> FastAPI:
     @app.post("/scan", response_model=ScanResponse, tags=["pipeline"])
     def scan(
         payload: ScanRequest,
+        request: Request,
         db: DBSession,
         cache: CacheDep,
         source_factory: SourceFactoryDep,
     ) -> ScanResponse:
+        _enforce_rate_limit(scan_limiter, request, "/scan")
+        if payload.limit > max_scan_emails:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"limit {payload.limit} exceeds MAX_EMAILS_PER_SCAN ({max_scan_emails}).",
+            )
+        if payload.allow_live_calls:
+            _consume_budget(1)
         source = source_factory(payload.split)
         graph = build_scan_graph(cache=cache, allow_live_calls=payload.allow_live_calls)
         summary = services.scan_emails(
@@ -101,6 +170,46 @@ def create_app() -> FastAPI:
         return SpendSummaryResponse(
             currencies=[CurrencySpendResponse.model_validate(item) for item in totals]
         )
+
+    @app.get("/insights", response_model=InsightsResponse, tags=["insights"])
+    def get_insights(
+        db: DBSession,
+        as_of: Annotated[date | None, Query()] = None,
+    ) -> InsightsResponse:
+        snapshot = build_insights_snapshot(db, as_of=as_of)
+        return InsightsResponse(
+            as_of=snapshot.as_of,
+            snapshot_hash=snapshot.snapshot_hash,
+            highlights=[InsightHighlightResponse.model_validate(h) for h in snapshot.highlights],
+            facts=snapshot.facts,
+        )
+
+    @app.post("/insights/ai", response_model=AiInsightsResponse, tags=["insights"])
+    def create_ai_insights(
+        payload: AiInsightsRequest,
+        request: Request,
+        db: DBSession,
+        model: ChatModelDep,
+        cache_path: InsightsCachePathDep,
+    ) -> AiInsightsResponse:
+        _enforce_rate_limit(chat_limiter, request, "/insights/ai")
+        snapshot = build_insights_snapshot(db, as_of=payload.as_of)
+        if not payload.force_refresh:
+            cached = get_cached_ai_insights(
+                snapshot.snapshot_hash,
+                cache_path=cache_path,
+                facts=snapshot.facts,
+            )
+            if cached is not None:
+                return AiInsightsResponse.model_validate(cached)
+        _consume_budget(1)
+        result = generate_ai_insights(
+            snapshot,
+            model=model,
+            cache_path=cache_path,
+            force_refresh=payload.force_refresh,
+        )
+        return AiInsightsResponse.model_validate(result)
 
     def _run_review_action(
         db: Session,
@@ -187,7 +296,14 @@ def create_app() -> FastAPI:
         return _run_review_action(db, review_id=review_id, action="drop", resolved_by=actor)
 
     @app.post("/chat", response_model=ChatResponse, tags=["chat"])
-    def chat(payload: ChatRequest, db: DBSession, model: ChatModelDep) -> ChatResponse:
+    def chat(
+        payload: ChatRequest,
+        request: Request,
+        db: DBSession,
+        model: ChatModelDep,
+    ) -> ChatResponse:
+        _enforce_rate_limit(chat_limiter, request, "/chat")
+        _consume_budget(1)
         result = run_chat(
             session=db,
             question=payload.question,
@@ -204,7 +320,15 @@ def create_app() -> FastAPI:
         )
 
     @app.post("/chat/stream", tags=["chat"])
-    def chat_stream(payload: ChatRequest, db: DBSession, model: ChatModelDep) -> StreamingResponse:
+    def chat_stream(
+        payload: ChatRequest,
+        request: Request,
+        db: DBSession,
+        model: ChatModelDep,
+    ) -> StreamingResponse:
+        _enforce_rate_limit(chat_limiter, request, "/chat/stream")
+        _consume_budget(1)
+
         def event_generator() -> Iterator[str]:
             try:
                 for event in stream_chat(
