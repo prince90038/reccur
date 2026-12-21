@@ -1,8 +1,8 @@
 # Reccur
 
-An end-to-end agentic subscription and payment tracker built with **LangGraph**, **Gemini**, **Pydantic v2**, **FastAPI**, **PostgreSQL 16**, and **Streamlit**.
+An end-to-end agentic subscription and payment tracker built with **LangGraph**, **Gemini**, **Pydantic v2**, **FastAPI**, **PostgreSQL 16**, and a zero-dependency **HTML/CSS/JS web dashboard** served straight by FastAPI.
 
-Reccur ingests billing emails (synthetic JSONL datasets now; Gmail OAuth behind the same `EmailSource` interface later), extracts structured subscription records with validation and retry loops, deduplicates charges and price changes idempotently in PostgreSQL, routes ambiguous items to a human-in-the-loop review queue, and serves a dashboard plus a streaming SQL-grounded chat assistant.
+Reccur ingests billing emails (synthetic JSONL datasets now; Gmail OAuth behind the same `EmailSource` interface later), extracts structured subscription records with validation and retry loops, deduplicates charges and price changes idempotently in PostgreSQL, routes ambiguous items to a human-in-the-loop review queue, computes deterministic insights with an auto-cached AI summary, and provides a streaming SQL-grounded chat assistant.
 
 ---
 
@@ -13,10 +13,12 @@ flowchart LR
     Src["EmailSource<br/>(FileEmailSource / future Gmail)"] --> Pipe["LangGraph Pipeline<br/>normalize → redact → pre-filter<br/>→ Gemini extract → validate/retry"]
     Pipe --> Persist["Dedupe & Merge<br/>(PostgreSQL 16 + Alembic)"]
     Pipe -->|low confidence / multi-item / invalid| Review["review_queue"]
-    Persist --> API["FastAPI Backend<br/>(/scan, /subscriptions, /spend,<br/>/payments, /review, /chat/stream)"]
+    Persist --> API["FastAPI Backend + Guardrails<br/>(/scan, /subscriptions, /spend, /payments,<br/>/insights, /review, /chat/stream)"]
     Review --> API
-    API -->|HTTP + SSE| UI["Streamlit Dashboard<br/>(tabs + floating chat popup)"]
-    API --> Chat["Custom LangGraph Chat Agent<br/>(6 SQL-backed tools + grounding check)"]
+    API -->|Static /ui + HTTP + SSE| UI["Web Dashboard<br/>(Vanilla HTML/CSS/JS + SVG charts<br/>+ floating chat popup)"]
+    API --> Insights["Insights Engine<br/>(deterministic SQL + cached AI brief)"]
+    API --> Chat["Custom LangGraph Chat Agent<br/>(6 SQL tools + scope & grounding checks)"]
+    Insights --> Persist
     Chat --> Persist
 ```
 
@@ -31,8 +33,10 @@ flowchart LR
   - Charge-level dedupe collapses a receipt and a bank/UPI alert for the same `(subscription_id, amount, currency)` within ±2 days.
   - Refunds are stored as positive amounts, net against charges, and never overwrite `last_charge_date`.
 - **Transactional human-in-the-loop review:** resolving a multi-item receipt uses `SELECT ... FOR UPDATE` inside a single transaction, re-enters the LangGraph pipeline at the `validate` node (`confidence=1.0`, `human_override=True`), and returns `409 Conflict` on duplicate submits.
-- **Strict UI/backend separation:** the Streamlit dashboard communicates with FastAPI exclusively over HTTP and SSE (`POST /chat/stream`), verified by an AST import test in `tests/test_ui_client.py`.
-- **Grounded streaming chat:** custom `agent ↔ tools` LangGraph loop over 6 plain-Python SQL tools with `thought_signature` preservation and post-response `find_ungrounded_numbers()` verification.
+- **Zero-dependency web UI (served at `/ui/`):** single-server deployment with collapsible hamburger drawer, interactive hover/click SVG donut charts & animated spend bars, dark/light themes, CSV export, sortable columns, due-in countdown pills, and XSS-safe DOM-only rendering (enforced by `tests/test_web_ui.py`).
+- **Deterministic insights + cached AI brief:** `GET /insights` runs pure SQL/Python checks (duplicate/split-account groups, failed payments, price changes, stale subscriptions, upcoming renewals, spend concentration, pending review). `POST /insights/ai` generates a concise bulleted summary cached by `snapshot_hash` (`0` LLM calls on repeat loads) and verifies numbers with `find_ungrounded_numbers()`.
+- **Grounded streaming chat with guardrails:** custom `agent ↔ tools` LangGraph loop over 6 plain-Python SQL tools with `thought_signature` preservation, post-response `find_ungrounded_numbers()` verification, and code-level refusal when no SQL tools are called.
+- **Observability & public-demo safety:** optional LangSmith tracing (`observability.py`), per-client sliding-window rate limits on `/chat`, `/chat/stream`, `/insights/ai`, and `/scan`, `MAX_EMAILS_PER_SCAN` enforcement, and a per-UTC-day live LLM call budget cap (`guardrails.py`).
 
 ---
 
@@ -57,10 +61,9 @@ Full report: [docs/eval-report.md](docs/eval-report.md)
 
 - **Synthetic data is optimistic:** templated emails are cleaner than real inbox traffic, so detection P/R/F1 is higher than what real Gmail will yield.
 - **`account_hint` split on synthetic receipts:** the frozen `test` receipt template included a random card last-4 number alongside the fixed `account_hint` (e.g., `HDFC-5504` vs `3058`). Gemini extracted the card last-4 on receipts and the named hint on reminders/refunds, causing `receipt` `Sub Exact` to score `5.0%` and creating duplicate subscription rows for the same plan. Left untouched to preserve the frozen eval split.
-- **No FX conversion:** totals and charts are grouped strictly per currency (`INR`, `USD`, `EUR`).
+- **No FX conversion:** totals, charts, and insights are grouped strictly per currency (`INR`, `USD`, `EUR`).
 - **Currency-less cancellations:** an amount-less cancellation without currency currently falls back to `USD` if no existing subscription matches.
 - **Full 81-email `zero_shot` test baseline:** only a matched 4-email `train` comparison (`docs/eval-report-sample.md`) was run against `baseline_zero_shot_v1` to conserve free-tier Gemini quota.
-- **Off-topic chat guardrails & rate limiting:** planned for Phase 13 (currently the chat prompt grounds numbers in SQL tools, but does not yet hard-refuse unrelated questions such as coding help).
 
 ---
 
@@ -69,7 +72,7 @@ Full report: [docs/eval-report.md](docs/eval-report.md)
 ### 1. Prerequisites
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
 - Docker Desktop (for local PostgreSQL 16)
-- Optional: `GOOGLE_API_KEY` or `GEMINI_API_KEY` in `.env` (cached responses let you demo `test` with **0 API calls**)
+- Optional: `GOOGLE_API_KEY` or `GEMINI_API_KEY` in `.env` (cached extraction responses let you demo `test` with **0 API calls**)
 
 ### 2. Configure & start Postgres
 ```powershell
@@ -79,15 +82,16 @@ uv sync --dev
 uv run alembic upgrade head
 ```
 
-### 3. Run the backend & dashboard
+### 3. Run the app (single server)
 ```powershell
-# Terminal 1 — FastAPI (Swagger at http://127.0.0.1:8000/docs)
 uv run uvicorn reccur.api:app --reload
-
-# Terminal 2 — Streamlit (UI at http://127.0.0.1:8501)
-uv run streamlit run src/reccur/ui/dashboard.py
 ```
-In the sidebar, keep **Allow live Gemini calls** off, select `test`, and click **Load Demo Dataset** to populate subscriptions, spend charts, upcoming payments, and the review queue using cached responses (0 API calls).
+- **Dashboard:** `http://127.0.0.1:8000` (redirects to `/ui/`)
+- **Swagger API Docs:** `http://127.0.0.1:8000/docs`
+
+Open the hamburger menu (**☰**) in the top-left, keep **Allow live AI analysis** off, select **Test sample**, and click **Load Demo Dataset** to populate subscriptions, interactive spend charts, upcoming payments, deterministic insights, and the review queue using cached responses (**0 extraction API calls**).
+
+*(Optional: enable LangSmith tracing by setting `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` in `.env`.)*
 
 ### 4. Run checks & tests
 ```powershell
@@ -95,7 +99,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run pytest
 ```
-CI (`.github/workflows/ci.yml`) runs Ruff lint/format, `alembic upgrade head → downgrade base → upgrade head`, and the full `pytest` suite against a real `postgres:16` service container on every push.
+CI (`.github/workflows/ci.yml`) runs Ruff lint/format, `alembic upgrade head → downgrade base → upgrade head`, and the full `pytest` suite (**122 tests**) against a real `postgres:16` service container on every push.
 
 ---
 
@@ -103,11 +107,14 @@ CI (`.github/workflows/ci.yml`) runs Ruff lint/format, `alembic upgrade head →
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/` | Redirects to `/ui/` |
 | `GET` | `/health` | Service health check |
 | `POST` | `/scan` | Scan a dataset split (`limit` 1–50, optional `reset_existing`, `allow_live_calls`) |
 | `GET` | `/subscriptions` | List subscriptions (optional `?status=active\|cancelled\|stale`) |
 | `GET` | `/payments/upcoming` | Active renewals within `?days=30` (optional `?as_of=YYYY-MM-DD`) |
 | `GET` | `/spend/summary` | Monthly/yearly recurring & net spend grouped per currency |
+| `GET` | `/insights` | Deterministic SQL alerts, duplicates, stale items, and facts (0 LLM calls) |
+| `POST` | `/insights/ai` | Cached AI brief validated against snapshot facts (`force_refresh` optional) |
 | `GET` | `/review` | List review queue items (optional `?resolved=false\|true`) |
 | `POST` | `/review/{id}/approve` | Approve stored extraction via `validate`-node re-entry |
 | `POST` | `/review/{id}/edit` | Keep/edit/drop items for a multi-item receipt (`409` if already resolved) |
@@ -129,21 +136,24 @@ src/reccur/
 ├── persistence.py    # Merchant normalization, ±2-day charge dedupe, refund netting, idempotency
 ├── baselines.py      # Regex and zero-shot baseline extractors
 ├── evaluation.py     # Detection, field, subscription, cost/latency, retry metrics & reports
-├── services.py       # Shared business logic (used by FastAPI, review loop, and chat tools)
+├── services.py       # Shared business logic (used by FastAPI, review loop, insights, chat tools)
+├── insights.py       # Deterministic insights snapshot & cached AI brief generator
+├── guardrails.py     # Rate limiters, daily live LLM call budget, scan limit config
+├── observability.py  # Safe opt-in LangSmith tracing setup
 ├── chat_tools.py     # 6 SQL-backed tool functions
-├── chat_agent.py     # Custom LangGraph tool-calling agent (sync + SSE streaming)
+├── chat_agent.py     # Custom LangGraph tool-calling agent (sync + SSE streaming + scope guard)
 ├── db/               # SQLAlchemy models, session helper, PostgreSQL repositories
 ├── api/              # FastAPI app, deps, schemas, routes
-└── ui/               # Pure-HTTP Streamlit dashboard & floating streaming chat popup
+└── web/              # Zero-dependency HTML/CSS/JS dashboard & floating streaming chat popup
 alembic/              # Database migrations (0001_initial_schema.py)
 data/                 # Synthetic train (161) and frozen test (81) JSONL splits
-scripts/              # Data generator, eval runner, toy LangGraph example, sample runners
-tests/                # Unit + Postgres + API + UI isolation tests
+scripts/              # Synthetic data generator and evaluation runner
+tests/                # 122 unit + Postgres + API + insights + guardrails + web UI tests
 docs/                 # Project plan, implementation plan, evaluation reports
 ```
 
 ## Status & Docs
 
-- **Completed:** Phases 0–12 (setup, schemas, synthetic data, Postgres/Alembic + CI, cleaning, Gemini extraction + cache, LangGraph pipeline, dedupe/merge, evaluation, FastAPI, review loop, streaming SQL chat agent, Streamlit dashboard).
-- **Next:** Phase 13 (LangSmith tracing, rate limiting & chat scope guardrails, Dockerfiles, Cloud Run + Neon deploy, demo GIF) · Phase 14 (optional Gmail OAuth behind `EmailSource`).
+- **Completed:** Phases 0–12 + Phase 13 core (setup, schemas, synthetic data, Postgres/Alembic + CI, cleaning, Gemini extraction + cache, LangGraph pipeline, dedupe/merge, evaluation, FastAPI, review loop, streaming SQL chat agent, built-in HTML/CSS/JS web dashboard with interactive charts & insights, LangSmith tracing, rate limits/budget/scope guardrails, and README).
+- **Remaining:** Phase 13 (`Dockerfile`, Cloud Run + Neon deploy, screenshots/demo GIF) · Phase 14 (optional Gmail OAuth behind `EmailSource`).
 - [Project Plan](docs/project-plan.md) · [Implementation Plan](docs/implementation-plan.md) · [Evaluation Report](docs/eval-report.md)
