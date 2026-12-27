@@ -6,21 +6,167 @@ Reccur ingests billing emails (synthetic JSONL datasets now; Gmail OAuth behind 
 
 ---
 
+## Demo
+
+![Reccur Demo Walkthrough](docs/images/demo.gif)
+
+| Dashboard & Interactive Charts | Donut Hover & Tooltip |
+| :---: | :---: |
+| ![Dashboard overview](docs/images/dashboard-overview.png) | ![Interactive donut hover](docs/images/donut-hover.png) |
+
+| AI Insights & Review Queue | Floating AI Chat Popup |
+| :---: | :---: |
+| ![AI insights and review queue](docs/images/review-queue.png) | ![Floating chat popup](docs/images/chat-popup.png) |
+
+<details>
+<summary>Hamburger Drawer (Demo Dataset Controls)</summary>
+
+![Hamburger drawer open](docs/images/drawer-open.png)
+
+</details>
+
+---
+
 ## Architecture
+
+### Full System Architecture
+
+```mermaid
+flowchart TB
+    subgraph Client["Web Client (Browser)"]
+        UI["Zero-Dependency Web Dashboard (/ui/)<br/>HTML / CSS / JS · SVG Charts · Dark/Light<br/>Hamburger Drawer · Review Tab · Chat Popup"]
+    end
+
+    subgraph Runtime["Single FastAPI Container (uvicorn · port 8000)"]
+        API["FastAPI Backend (api/app.py)<br/>REST + Static /ui/ + SSE /chat/stream"]
+        Guard["Guardrails (guardrails.py)<br/>Rate limits: chat 15/min · scan 5/min<br/>Max scan: 50 · Daily LLM cap: 200"]
+        Svc["Shared Service Layer (services.py)"]
+
+        subgraph Pipe["LangGraph Extraction Pipeline (pipeline.py)"]
+            direction TB
+            Src["EmailSource Protocol<br/>FileEmailSource · future GmailEmailSource"]
+            Norm["normalize_and_redact<br/>HTML strip · thread trim · PII redact · SHA-256"]
+            Pre["pre_filter<br/>Drop obvious non-subscription noise"]
+            Ext["classify_and_extract<br/>Gemini structured JSON (ExtractionResult)"]
+            Val["validate<br/>Pydantic v2 + plausibility + cache write"]
+            Rev["route_to_review<br/>multi-item · low conf · validation_failed"]
+            Fin["finalize<br/>ready / non_subscription"]
+            Src --> Norm --> Pre
+            Pre -->|keep| Ext --> Val
+            Pre -->|skip| Drop["END (0 LLM calls)"]
+            Val -->|invalid & retries left| Ext
+            Val -->|review needed| Rev
+            Val -->|valid| Fin
+        end
+
+        Persist["Dedupe & Merge (persistence.py)<br/>Merchant normalize · +-2d charge dedupe<br/>Refund netting · Price-change tracking"]
+
+        subgraph InsightsGrp["Insights Engine (insights.py)"]
+            Det["Deterministic Snapshot (GET /insights)<br/>Duplicates · Failed · Price · Stale · Renewals"]
+            AiIns["Cached AI Brief (POST /insights/ai)<br/>snapshot_hash cache · ungrounded check"]
+            Det --> AiIns
+        end
+
+        subgraph ChatGrp["Chat Agent (chat_agent.py)"]
+            Agent["LangGraph agent node<br/>Gemini + thought_signature · scope guard"]
+            Tools["tools node (chat_tools.py)<br/>6 read-only SQL tools"]
+            Verify["find_ungrounded_numbers()"]
+            Agent <-->|tool calls| Tools
+            Agent --> Verify
+        end
+    end
+
+    subgraph Storage["Persistence & Local Cache"]
+        DB[("PostgreSQL 16 (Alembic)<br/>subscriptions · payments · subscription_events<br/>processed_emails · review_queue")]
+        ExtCache[("Extraction Cache<br/>data/cache/extractions.json")]
+        InsCache[("Insights Cache<br/>data/cache/insights.json")]
+    end
+
+    subgraph External["External Services"]
+        Gemini["Google Gemini API<br/>(gemini-2.5-flash)"]
+        LangSmith["LangSmith Tracing<br/>(optional · observability.py)"]
+    end
+
+    UI <-->|"HTTP JSON + SSE"| API
+    API --> Guard
+    Guard --> Svc
+    Guard --> ChatGrp
+    Guard --> InsightsGrp
+
+    Svc --> Src
+    Svc -->|"SELECT ... FOR UPDATE<br/>re-enter at validate"| Val
+    Fin --> Persist --> DB
+    Rev --> DB
+    Svc <--> DB
+
+    Ext <-->|"(content_hash, prompt_ver, model)"| ExtCache
+    Ext -.->|"cache miss & live allowed"| Gemini
+    Val --> ExtCache
+
+    Det --> DB
+    AiIns <--> InsCache
+    AiIns -.->|"cache miss"| Gemini
+
+    Tools --> DB
+    Agent -.-> Gemini
+    Runtime -.->|"opt-in spans"| LangSmith
+```
+
+### Extraction Pipeline & Human-in-the-Loop Review Flow
 
 ```mermaid
 flowchart LR
-    Src["EmailSource<br/>(FileEmailSource / future Gmail)"] --> Pipe["LangGraph Pipeline<br/>normalize → redact → pre-filter<br/>→ Gemini extract → validate/retry"]
-    Pipe --> Persist["Dedupe & Merge<br/>(PostgreSQL 16 + Alembic)"]
-    Pipe -->|low confidence / multi-item / invalid| Review["review_queue"]
-    Persist --> API["FastAPI Backend + Guardrails<br/>(/scan, /subscriptions, /spend, /payments,<br/>/insights, /review, /chat/stream)"]
-    Review --> API
-    API -->|Static /ui + HTTP + SSE| UI["Web Dashboard<br/>(Vanilla HTML/CSS/JS + SVG charts<br/>+ floating chat popup)"]
-    API --> Insights["Insights Engine<br/>(deterministic SQL + cached AI brief)"]
-    API --> Chat["Custom LangGraph Chat Agent<br/>(6 SQL tools + scope & grounding checks)"]
-    Insights --> Persist
-    Chat --> Persist
+    In["RawEmail"] --> Norm["normalize_and_redact"]
+    Norm --> Pre{"pre_filter<br/>keep?"}
+    Pre -->|No| EndSkip["END<br/>(0 LLM calls)"]
+    Pre -->|Yes| Ext["classify_and_extract<br/>(cache hit or Gemini)"]
+    Ext --> Val{"validate<br/>(Pydantic + plausibility)"}
+    Val -->|"errors & retries left"| Ext
+    Val -->|"errors & retries exhausted"| R["route_to_review<br/>(validation_failed)"]
+    Val -->|is_multi_item| R2["route_to_review<br/>(multi_item_receipt)"]
+    Val -->|confidence below threshold| R3["route_to_review<br/>(low_confidence)"]
+    Val -->|valid| Fin["finalize -> persistence.py<br/>-> PostgreSQL"]
+    R --> Q[("review_queue")]
+    R2 --> Q
+    R3 --> Q
+    Q -->|"POST /review/{id}/approve or /edit<br/>(human_override=True, confidence=1.0)"| Val
+    Q -->|"POST /review/{id}/drop"| Dropped["Marked dropped<br/>(409 on duplicate resolve)"]
 ```
+
+### Streaming SQL-Grounded Chat Flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as "Web Dashboard (/ui/)"
+    participant API as "FastAPI /chat/stream"
+    participant Agent as "LangGraph Agent"
+    participant Tools as "6 SQL Tools"
+    participant DB as "PostgreSQL 16"
+    participant LLM as "Gemini API"
+
+    User->>UI: Send question in chat popup
+    UI->>API: POST /chat/stream (message + history)
+    API->>API: Rate limit (15/min) + daily LLM budget check
+    API->>Agent: Invoke agent ↔ tools graph
+    Agent->>LLM: Prompt + tool declarations
+    LLM-->>Agent: Tool call (with thought_signature)
+    Agent-->>UI: SSE event: tool_call
+    Agent->>Tools: Execute SQL tool (e.g. get_totals_per_currency)
+    Tools->>DB: Read-only query
+    DB-->>Tools: Rows
+    Tools-->>Agent: Structured JSON result
+    Agent-->>UI: SSE event: tool_result
+    Agent->>LLM: Tool result + history (thought_signature preserved)
+    LLM-->>Agent: Grounded final answer
+    Agent->>Agent: Scope check (refuse if 0 tools) + find_ungrounded_numbers()
+    Agent-->>UI: SSE events: token chunks + done
+    UI-->>User: Render markdown answer + Copy button / numeric warnings
+```
+
+**6 SQL chat tools (`chat_tools.py`):** `list_active_subscriptions`, `get_upcoming_payments`, `get_totals_per_currency`, `find_stale_subscriptions`, `get_review_candidates`, `get_subscription_details`.
+
+**5 PostgreSQL tables (`db/models.py`):** `subscriptions`, `payments`, `subscription_events`, `processed_emails`, `review_queue`.
 
 ### Key Engineering Decisions
 
@@ -93,6 +239,12 @@ Open the hamburger menu (**☰**) in the top-left, keep **Allow live AI analysis
 
 *(Optional: enable LangSmith tracing by setting `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` in `.env`.)*
 
+### 3b. Run the full stack in Docker (optional)
+```powershell
+docker compose --profile app up -d --build
+```
+The container runs `alembic upgrade head` automatically on startup and serves both the API and `/ui/` dashboard on port `8000`. For cloud deployment, see [AWS Deployment Guide](docs/deploy-aws.md).
+
 ### 4. Run checks & tests
 ```powershell
 uv run ruff check .
@@ -148,12 +300,12 @@ src/reccur/
 alembic/              # Database migrations (0001_initial_schema.py)
 data/                 # Synthetic train (161) and frozen test (81) JSONL splits
 scripts/              # Synthetic data generator and evaluation runner
-tests/                # 122 unit + Postgres + API + insights + guardrails + web UI tests
+tests/                # 123 unit + Postgres + API + insights + guardrails + web UI tests
 docs/                 # Project plan, implementation plan, evaluation reports
 ```
 
 ## Status & Docs
 
-- **Completed:** Phases 0–12 + Phase 13 core (setup, schemas, synthetic data, Postgres/Alembic + CI, cleaning, Gemini extraction + cache, LangGraph pipeline, dedupe/merge, evaluation, FastAPI, review loop, streaming SQL chat agent, built-in HTML/CSS/JS web dashboard with interactive charts & insights, LangSmith tracing, rate limits/budget/scope guardrails, and README).
-- **Remaining:** Phase 13 (`Dockerfile`, Cloud Run + Neon deploy, screenshots/demo GIF) · Phase 14 (optional Gmail OAuth behind `EmailSource`).
-- [Project Plan](docs/project-plan.md) · [Implementation Plan](docs/implementation-plan.md) · [Evaluation Report](docs/eval-report.md)
+- **Completed:** Phases 0–13 (setup, schemas, synthetic data, Postgres/Alembic + CI, cleaning, Gemini extraction + cache, LangGraph pipeline, dedupe/merge, evaluation, FastAPI, review loop, streaming SQL chat agent, built-in HTML/CSS/JS web dashboard with interactive charts & insights, LangSmith tracing, rate limits/budget/scope guardrails, Docker, AWS ECS + Neon deployment, demo GIF/screenshots, and README).
+- **Optional next:** Phase 14 (Gmail OAuth behind `EmailSource`).
+- [Project Plan](docs/project-plan.md) · [Implementation Plan](docs/implementation-plan.md) · [Evaluation Report](docs/eval-report.md) · [AWS Deployment](docs/deploy-aws.md)

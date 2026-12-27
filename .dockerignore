@@ -31,7 +31,6 @@ data/cache/
 # Tests, docs, and local Docker files
 tests/
 docs/
-README.md
 docker-compose.yml
 Dockerfile*
 .dockerignore

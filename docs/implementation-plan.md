@@ -244,10 +244,10 @@ Goal: a public demo, a tracing view and a README that sells the project.
 
 - [x] Add LangSmith tracing.
 - [x] Add guardrails before sharing the URL: a maximum number of emails per scan, a per-minute rate limit on `/chat` and `/scan`, and a Gemini API budget cap or alert. *(plus code-level off-topic chat refusal when zero SQL tools are called)*
-- [ ] Write a `Dockerfile` for the FastAPI server + static `/ui/` web dashboard.
-- [ ] Deploy to Cloud Run with a free-tier Neon database, and keep secrets out of the repo.
+- [x] Write a `Dockerfile` for the FastAPI server + static `/ui/` web dashboard.
+- [x] Deploy to AWS (ECR + ECS Express Mode + Neon Postgres) — guide in [deploy-aws.md](deploy-aws.md); secrets kept out of the repo.
 - [x] Publish the verified Phase 8 test results, and re-run the test split only if the pipeline has changed.
-- [ ] Record a demo GIF and screenshots.
+- [x] Record a demo GIF and screenshots.
 - [x] Write the README: architecture diagram, eval table, limitations, how to run locally.
 
 **Checkpoint:** a public URL works with demo data, the guardrails are on, and the README is complete.

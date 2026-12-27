@@ -17,5 +17,24 @@ services:
       timeout: 5s
       retries: 5
 
+  app:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reccur-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-reccur}:${POSTGRES_PASSWORD:-reccur}@postgres:5432/${POSTGRES_DB:-reccur}
+      RUN_MIGRATIONS: "true"
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+
 volumes:
   postgres_data:
