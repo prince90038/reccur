@@ -29,9 +29,21 @@ Reccur ingests billing emails (synthetic JSONL datasets now; Gmail OAuth behind 
 
 ## Architecture
 
-Full architecture diagrams, plain-language walkthrough, file-by-file guide, Docker & AWS commands, and interview Q&A live in **[docs/solution-details.md](docs/solution-details.md)**.
+```mermaid
+flowchart LR
+    Src["EmailSource<br/>(FileEmailSource / future Gmail)"] --> Pipe["LangGraph Pipeline<br/>normalize → redact → pre-filter<br/>→ Gemini extract → validate/retry"]
+    Pipe --> Persist["Dedupe & Merge<br/>(PostgreSQL 16 + Alembic)"]
+    Pipe -->|"low conf / multi-item / invalid"| Review["review_queue"]
+    Persist --> API["FastAPI Backend + Guardrails<br/>(/scan, /subscriptions, /spend, /payments,<br/>/insights, /review, /chat/stream)"]
+    Review --> API
+    API -->|"Static /ui/ + HTTP + SSE"| UI["Web Dashboard<br/>(HTML/CSS/JS + SVG charts<br/>+ floating chat popup)"]
+    API --> Insights["Insights Engine<br/>(deterministic SQL + cached AI brief)"]
+    API --> Chat["LangGraph Chat Agent<br/>(6 SQL tools + scope & grounding guards)"]
+    Insights --> Persist
+    Chat --> Persist
+```
 
-At a glance: `EmailSource` → **LangGraph pipeline** (`normalize_and_redact` → `pre_filter` → `classify_and_extract` → `validate` / retry → `finalize` or `review_queue`) → **PostgreSQL 16** (5 idempotent tables) → **FastAPI** (REST, SSE `/chat/stream`, guardrails, insights engine, custom LangGraph SQL chat agent) → built-in **`/ui/` web dashboard**.
+Full architecture diagrams, file-by-file guide, and Docker & AWS commands live in **[docs/solution-details.md](docs/solution-details.md)**.
 
 ### Key Engineering Decisions
 
@@ -173,4 +185,4 @@ docs/                 # Solution details, project/implementation plans, eval rep
 
 - **Completed:** Phases 0–13 (setup, schemas, synthetic data, Postgres/Alembic + CI, cleaning, Gemini extraction + cache, LangGraph pipeline, dedupe/merge, evaluation, FastAPI, review loop, streaming SQL chat agent, built-in HTML/CSS/JS web dashboard with interactive charts & insights, LangSmith tracing, rate limits/budget/scope guardrails, Docker, AWS ECS + Neon deployment, demo GIF/screenshots, and README).
 - **Optional next:** Phase 14 (Gmail OAuth behind `EmailSource`).
-- [Solution Details & Interview Guide](docs/solution-details.md) · [Project Plan](docs/project-plan.md) · [Implementation Plan](docs/implementation-plan.md) · [Evaluation Report](docs/eval-report.md) · [AWS Deployment](docs/deploy-aws.md)
+- [Solution Details](docs/solution-details.md) · [Project Plan](docs/project-plan.md) · [Implementation Plan](docs/implementation-plan.md) · [Evaluation Report](docs/eval-report.md) · [AWS Deployment](docs/deploy-aws.md)
